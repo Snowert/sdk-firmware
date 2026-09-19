@@ -32,19 +32,64 @@ pub fn write_heap_metrics(output: &mut impl Write) {
         ((heap.current_usage as u64 * 10_000) / heap.size as u64) as u32
     };
 
-    write_gauge(output, "firmware_heap_size_bytes", "Total heap size in bytes", heap.size);
-    write_gauge(output, "firmware_heap_used_bytes", "Current heap usage in bytes", heap.current_usage);
+    write_gauge(
+        output,
+        "firmware_heap_size_bytes",
+        "Total heap size in bytes",
+        heap.size,
+    );
+    write_gauge(
+        output,
+        "firmware_heap_used_bytes",
+        "Current heap usage in bytes",
+        heap.current_usage,
+    );
     write_gauge(
         output,
         "firmware_heap_free_bytes",
         "Current free heap in bytes",
         heap.size.saturating_sub(heap.current_usage),
     );
-    write_gauge(output, "firmware_internal_heap_size_bytes", "Internal heap size in bytes", internal_size);
-    write_gauge(output, "firmware_internal_heap_used_bytes", "Internal heap usage in bytes", internal_used);
-    write_gauge(output, "firmware_internal_heap_free_bytes", "Internal heap free bytes", internal_free);
-    write_gauge(output, "firmware_external_heap_size_bytes", "External (e.g. PSRAM) heap size in bytes", external_size);
-    write_gauge(output, "firmware_external_heap_used_bytes", "External (e.g. PSRAM) heap usage in bytes", external_used);
-    write_gauge(output, "firmware_external_heap_free_bytes", "External (e.g. PSRAM) heap free bytes", external_free);
-    write_percent(output, "firmware_heap_usage_percent", "Heap usage percentage", heap_usage_x100);
+    write_gauge(
+        output,
+        "firmware_internal_heap_size_bytes",
+        "Internal heap size in bytes",
+        internal_size,
+    );
+    write_gauge(
+        output,
+        "firmware_internal_heap_used_bytes",
+        "Internal heap usage in bytes",
+        internal_used,
+    );
+    write_gauge(
+        output,
+        "firmware_internal_heap_free_bytes",
+        "Internal heap free bytes",
+        internal_free,
+    );
+    write_gauge(
+        output,
+        "firmware_external_heap_size_bytes",
+        "External (e.g. PSRAM) heap size in bytes",
+        external_size,
+    );
+    write_gauge(
+        output,
+        "firmware_external_heap_used_bytes",
+        "External (e.g. PSRAM) heap usage in bytes",
+        external_used,
+    );
+    write_gauge(
+        output,
+        "firmware_external_heap_free_bytes",
+        "External (e.g. PSRAM) heap free bytes",
+        external_free,
+    );
+    write_percent(
+        output,
+        "firmware_heap_usage_percent",
+        "Heap usage percentage",
+        heap_usage_x100,
+    );
 }

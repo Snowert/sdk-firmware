@@ -42,7 +42,14 @@ pub fn start_ap(
     wifi: esp_hal::peripherals::WIFI<'static>,
     resources: &'static mut StackResources<8>,
     config: ApConfig<'_>,
-) -> Result<(Stack<'static>, Runner<'static, Interface>, WifiController<'static>), ApError> {
+) -> Result<
+    (
+        Stack<'static>,
+        Runner<'static, Interface>,
+        WifiController<'static>,
+    ),
+    ApError,
+> {
     let ssid = config
         .ssid
         .try_into()
@@ -57,15 +64,23 @@ pub fn start_ap(
             .with_ssid(ssid)
             .with_authentication(AuthenticationMethodConfig::Wpa2Personal(password)),
     );
-    let controller = WifiController::new(wifi, ControllerConfig::default().with_initial_config(wifi_config))
-        .map_err(|_| ApError::ControllerInit)?;
+    let controller = WifiController::new(
+        wifi,
+        ControllerConfig::default().with_initial_config(wifi_config),
+    )
+    .map_err(|_| ApError::ControllerInit)?;
 
     let net_config = embassy_net::Config::ipv4_static(StaticConfigV4 {
         address: Ipv4Cidr::new(config.address, config.prefix_len),
         gateway: None,
         dns_servers: heapless::Vec::new(),
     });
-    let (stack, runner) = embassy_net::new(Interface::access_point(), net_config, resources, config.seed);
+    let (stack, runner) = embassy_net::new(
+        Interface::access_point(),
+        net_config,
+        resources,
+        config.seed,
+    );
 
     Ok((stack, runner, controller))
 }

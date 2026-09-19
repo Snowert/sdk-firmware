@@ -38,7 +38,8 @@ impl DrawTarget for GraphicsAdapter<'_> {
             let luma =
                 (u32::from(color.r()) * 30 + u32::from(color.g()) * 59 + u32::from(color.b()) * 11)
                     / 100;
-            self.display.set_pixel(point.x as u32, point.y as u32, luma > 127);
+            self.display
+                .set_pixel(point.x as u32, point.y as u32, luma > 127);
         }
         Ok(())
     }

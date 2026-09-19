@@ -18,7 +18,11 @@ pub enum GifError {
 /// according to each frame's declared duration.
 ///
 /// Returns only if the input cannot be decoded; a successful decode loops indefinitely.
-pub fn animate<D>(gif_bytes: &[u8], target: &mut D, delay: &mut impl DelayNs) -> Result<(), GifError>
+pub fn animate<D>(
+    gif_bytes: &[u8],
+    target: &mut D,
+    delay: &mut impl DelayNs,
+) -> Result<(), GifError>
 where
     D: DrawTarget<Color = Rgb888>,
 {

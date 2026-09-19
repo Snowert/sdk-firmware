@@ -27,6 +27,5 @@ pub mod wifi;
 #[cfg(feature = "net-http")]
 pub mod net;
 
-#[cfg(feature = "psram-probe")]
+#[cfg(any(feature = "psram-probe", feature = "psram-allocator"))]
 pub mod psram;
-

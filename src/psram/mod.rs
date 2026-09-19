@@ -3,3 +3,6 @@
 
 #[cfg(feature = "psram-probe")]
 pub mod probe;
+
+#[cfg(feature = "psram-allocator")]
+pub mod allocator;

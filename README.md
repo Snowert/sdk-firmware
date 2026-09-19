@@ -1,9 +1,9 @@
 # sdk-firmware
 
 Modular, feature-gated Rust library of building blocks for Espressif `no_std` firmwares
-(logging, metrics, WS2812, SSD1306 OLED/GIF, Wi-Fi AP, HTTP, PSRAM probe). Firmwares (binary
-crates such as `esp32-playground`) depend on this crate, pick one chip and only the functional
-features they need.
+(logging, metrics, WS2812, SSD1306 OLED/GIF, Wi-Fi AP, HTTP, PSRAM probe/allocator). Firmwares
+(binary crates such as `esp32-playground`) depend on this crate, pick one chip and only the
+functional features they need.
 
 ## Layout
 
@@ -24,6 +24,7 @@ src/
   wifi/access-point.rs esp-radio access point bring-up (any chip esp-radio supports)
   net/http.rs          HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
   psram/probe.rs       experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
+  psram/allocator/     fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
 ```
 
 Nothing in this crate configures a build target, linker script, or `cargo:rustc-cfg`: that is a
@@ -61,6 +62,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `wifi-ap`                 | Wi-Fi AP bring-up + static `embassy-net` IPv4 stack                        | any chip `esp-radio` supports |
 | `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                 | none                          |
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                        | esp32/esp32s2/esp32s3 only    |
+| `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region        | none                          |
 | `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`          | any Espressif chip            |
 | `all`                     | Every functional feature above (still pick one `chip-*`)                   | —                             |
 

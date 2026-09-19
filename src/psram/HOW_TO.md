@@ -1,5 +1,8 @@
 # PSRAM probe — HOW TO
 
+See [`allocator/HOW_TO.md`](allocator/HOW_TO.md) for actually storing data in PSRAM once this
+probe has confirmed it's safe on your board.
+
 ## When to use it
 
 Only when bringing up PSRAM support on a **new board or board revision** and you need to find out

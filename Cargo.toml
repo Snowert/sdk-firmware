@@ -19,6 +19,7 @@ ssd1306 = { version = "0.10.0", optional = true }
 embedded-graphics = { version = "0.8", optional = true }
 embedded-hal = { version = "1.0.0", optional = true }
 tinygif = { version = "0.0.4", features = ["8k"], optional = true }
+critical-section = { version = "1.2.0", optional = true }
 
 [features]
 default = []
@@ -77,8 +78,12 @@ net-http = ["dep:embassy-net", "dep:embassy-time", "dep:heapless"]
 # Requires a chip with PSRAM support (esp32/esp32s2/esp32s3).
 psram-probe = []
 
+# Fixed-block allocator over an already-mapped external memory region (e.g. PSRAM). No
+# chip/vendor dependency: it only manages a raw pointer/size the firmware already mapped.
+psram-allocator = ["dep:critical-section"]
+
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "display-text-scroll", "wifi-ap", "net-http", "psram-probe"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "display-text-scroll", "wifi-ap", "net-http", "psram-probe", "psram-allocator"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]
