@@ -1,0 +1,95 @@
+# sdk-firmware
+
+Modular, feature-gated Rust library of building blocks for Espressif `no_std` firmwares
+(logging, metrics, WS2812, SSD1306 OLED/GIF, Wi-Fi AP, HTTP, PSRAM probe). Firmwares (binary
+crates such as `esp32-playground`) depend on this crate, pick one chip and only the functional
+features they need.
+
+## Layout
+
+Modules are grouped by theme, and inside a theme, hardware-touching code is split by functional
+variant or hardware family rather than hardcoded to one chip:
+
+```
+src/
+  logging/            level model (generic) + esp_uart.rs backend (any Espressif chip)
+  metrics/            Counter/Gauge/formatting (generic) + heap.rs, cpu_xtensa.rs (hardware-specific)
+  led/
+    color.rs           RGB color type + named/hex parsing (fully hardware-agnostic, always available)
+    ws2812.rs          RMT WS2812 driver (any chip with RMT)
+  display/
+    ssd1306_mono/      monochrome OLED driver: driver.rs (I2C), text.rs (grid text), graphics.rs (pixels)
+    text/scroll.rs     driver-independent text scrolling (fully hardware-agnostic)
+  media/gif.rs         GIF playback over any embedded-graphics DrawTarget (fully hardware-agnostic)
+  wifi/access-point.rs esp-radio access point bring-up (any chip esp-radio supports)
+  net/http.rs          HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
+  psram/probe.rs       experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
+```
+
+Nothing in this crate configures a build target, linker script, or `cargo:rustc-cfg`: that is a
+firmware-project concern (its own `.cargo/config.toml`/`build.rs`), not an SDK concern. The only
+exception would be a genuinely reusable, hardware-agnostic init helper, which would get its own
+module/feature the same way as everything else — none exists today.
+
+Each module folder with non-trivial usage has its own `HOW_TO.md` (e.g.
+[`src/wifi/HOW_TO.md`](src/wifi/HOW_TO.md)) explaining when and why to reach for it, with a
+minimal usage example — read that before the source when picking up a module for the first time.
+
+## Chip selection
+
+Pick exactly one `chip-*` feature to match the target hardware: `chip-esp32`, `chip-esp32s2`,
+`chip-esp32s3`, `chip-esp32c2`, `chip-esp32c3`, `chip-esp32c6`, `chip-esp32h2`. It forwards to
+whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `esp-sync`,
+`esp-alloc`, `esp-radio`); dependencies that don't need one ignore it. Add more lines in
+`Cargo.toml` the same way to support another `esp-hal` target.
+
+## Features
+
+| Feature                   | Adds                                                                       | Hardware scope                |
+| ------------------------- | -------------------------------------------------------------------------- | ----------------------------- |
+| *(always on)*             | `logging::LogLevel` (level model, no I/O)                                  | none                          |
+| `logging-esp-uart`        | UART logging backend (`success!`, `info!`, `warning!`, `error!`, `cyber!`) | any Espressif chip            |
+| `debug-logs`/`trace-logs` | Enables `debug!`/`trace!` (compiled out otherwise)                         | none                          |
+| *(always on)*             | `metrics::{Counter, Gauge}` + Prometheus-style formatting                  | none                          |
+| `metrics-heap`            | Heap gauges from `esp-alloc`                                               | any chip `esp-alloc` supports |
+| `metrics-cpu-xtensa`      | CPU usage gauge via the Xtensa cycle counter                               | Xtensa only (esp32/s2/s3)     |
+| *(always on)*             | `led::color::Color`: RGB type + named/hex parsing                          | none                          |
+| `led-ws2812`              | WS2812 RMT driver                                                          | any chip with RMT             |
+| `display-ssd1306-mono`    | SSD1306 monochrome OLED: text mode + graphics adapter                      | any chip with I2C             |
+| `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling           | none                          |
+| `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`              | none                          |
+| `wifi-ap`                 | Wi-Fi AP bring-up + static `embassy-net` IPv4 stack                        | any chip `esp-radio` supports |
+| `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                 | none                          |
+| `psram-probe`             | Experimental, board-specific PSRAM controller probe                        | esp32/esp32s2/esp32s3 only    |
+| `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`          | any Espressif chip            |
+| `all`                     | Every functional feature above (still pick one `chip-*`)                   | —                             |
+
+## Usage
+
+```toml
+[dependencies]
+sdk-firmware = { path = "../sdk-firmware", default-features = false, features = ["chip-esp32s3", "led-ws2812", "wifi-ap", "net-http", "logging-esp-uart", "metrics-heap"] }
+```
+
+```rust
+use sdk_firmware::{led::color::Color, success};
+
+success!("firmware boot");
+let color: Color = "orange".into();
+```
+
+Each module owns no chip resources (peripherals, GPIOs, RMT/I2C instances): the firmware
+configures hardware with `esp-hal` and passes the already-configured handles in.
+
+## Design notes
+
+- `no_std`. `metrics::{Counter, Gauge}` use `portable-atomic` so they also work on single-core
+  RISC-V chips without the `A` (atomic) extension.
+- No unbounded allocation in any hot path (HTTP, Wi-Fi, LED, logging): buffers, queues, and
+  connection counts are all fixed-capacity, matching `rules.md` in `esp32-playground`.
+- `psram-probe` is experimental and board/revision specific; read the module docs before use.
+- Type-checking this crate standalone needs an explicit target and `-Z build-std` (it has no
+  `.cargo/config.toml` of its own), e.g.:
+  `cargo check --target xtensa-esp32s3-none-elf -Z build-std=core,alloc --features "all chip-esp32s3"`.
+  A consuming firmware's own `.cargo/config.toml` covers this automatically.
+

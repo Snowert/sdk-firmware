@@ -1,0 +1,71 @@
+//! Wi-Fi access point bring-up (esp-radio) and a static `embassy-net` IPv4 stack.
+//!
+//! Works on any chip `esp-radio` supports (selected via the crate's `chip-*` features). This only
+//! brings the interface up; DHCP serving and application protocols are the firmware's
+//! responsibility (see [`crate::net::http`] for a bounded HTTP helper).
+
+use embassy_net::{Ipv4Address, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
+use esp_radio::wifi::{
+    AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface, WifiController,
+    ap::AccessPointConfig,
+};
+
+/// Access point parameters. `ssid`/`password` must fit in esp-radio's bounded strings (32 and 64
+/// bytes respectively).
+pub struct ApConfig<'a> {
+    /// Network name broadcast by the access point.
+    pub ssid: &'a str,
+    /// WPA2-Personal passphrase.
+    pub password: &'a str,
+    /// Static IPv4 address the AP itself answers on (clients get their address via the
+    /// firmware's own DHCP responder).
+    pub address: Ipv4Address,
+    /// Subnet prefix length (e.g. `24` for a `/24` network) matching [`Self::address`].
+    pub prefix_len: u8,
+    /// Random seed for the `embassy-net` stack; any fixed non-zero value works.
+    pub seed: u64,
+}
+
+/// Errors returned by [`start_ap`].
+#[derive(Debug)]
+pub enum ApError {
+    /// `ssid` or `password` did not fit the driver's bounded string capacity.
+    InvalidCredentials,
+    /// The Wi-Fi controller could not be created with the given configuration.
+    ControllerInit,
+}
+
+/// Configures esp-radio as a WPA2-Personal access point and builds the `embassy-net` stack for
+/// it. `resources` must be a `'static` allocation (e.g. a `static mut` guarded by the caller, or
+/// a `StaticCell`) sized for the maximum number of concurrent sockets the firmware needs.
+pub fn start_ap(
+    wifi: esp_hal::peripherals::WIFI<'static>,
+    resources: &'static mut StackResources<8>,
+    config: ApConfig<'_>,
+) -> Result<(Stack<'static>, Runner<'static, Interface>, WifiController<'static>), ApError> {
+    let ssid = config
+        .ssid
+        .try_into()
+        .map_err(|_| ApError::InvalidCredentials)?;
+    let password = config
+        .password
+        .try_into()
+        .map_err(|_| ApError::InvalidCredentials)?;
+
+    let wifi_config = WifiConfig::AccessPoint(
+        AccessPointConfig::default()
+            .with_ssid(ssid)
+            .with_authentication(AuthenticationMethodConfig::Wpa2Personal(password)),
+    );
+    let controller = WifiController::new(wifi, ControllerConfig::default().with_initial_config(wifi_config))
+        .map_err(|_| ApError::ControllerInit)?;
+
+    let net_config = embassy_net::Config::ipv4_static(StaticConfigV4 {
+        address: Ipv4Cidr::new(config.address, config.prefix_len),
+        gateway: None,
+        dns_servers: heapless::Vec::new(),
+    });
+    let (stack, runner) = embassy_net::new(Interface::access_point(), net_config, resources, config.seed);
+
+    Ok((stack, runner, controller))
+}

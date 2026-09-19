@@ -1,0 +1,32 @@
+#![no_std]
+#![warn(missing_docs)]
+//! Modular, feature-gated building blocks for Espressif `no_std` firmwares.
+//!
+//! Modules are grouped by theme (`logging`, `metrics`, `led`, `display`, `media`, `wifi`, `net`,
+//! `psram`), and within a theme, hardware-touching code is split by functional variant (e.g. a
+//! monochrome vs. a color display) or by hardware family (e.g. Xtensa vs. RISC-V cycle counting)
+//! rather than hardcoded to one chip. A firmware selects exactly one `chip-*` feature plus
+//! whichever functional features it needs; see `README.md` for the full list.
+
+#[macro_use]
+pub mod logging;
+
+pub mod metrics;
+
+pub mod led;
+
+#[cfg(any(feature = "display-ssd1306-mono", feature = "display-text-scroll"))]
+pub mod display;
+
+#[cfg(feature = "media-gif")]
+pub mod media;
+
+#[cfg(feature = "wifi-ap")]
+pub mod wifi;
+
+#[cfg(feature = "net-http")]
+pub mod net;
+
+#[cfg(feature = "psram-probe")]
+pub mod psram;
+
