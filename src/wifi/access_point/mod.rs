@@ -5,6 +5,7 @@ pub mod ap;
 pub use ap::*;
 
 #[cfg(feature = "wifi-ap-dns")]
+/// Allocation-free DNS responder for the access point hostname.
 pub mod dns;
 
 #[cfg(feature = "wifi-ap-dns")]

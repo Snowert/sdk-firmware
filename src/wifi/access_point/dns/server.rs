@@ -77,7 +77,7 @@ pub(super) fn answer(request: &[u8], config: DnsConfig<'_>, response: &mut [u8])
     response[question_end + 4..question_end + 6].copy_from_slice(&1_u16.to_be_bytes());
     response[question_end + 6..question_end + 10].copy_from_slice(&60_u32.to_be_bytes());
     response[question_end + 10..question_end + 12].copy_from_slice(&4_u16.to_be_bytes());
-    response[question_end + 12..response_length].copy_from_slice(&config.address.0);
+    response[question_end + 12..response_length].copy_from_slice(&config.address.octets());
     Some(response_length)
 }
 

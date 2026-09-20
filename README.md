@@ -22,15 +22,16 @@ src/
     text/scroll.rs     driver-independent text scrolling (fully hardware-agnostic)
   media/gif.rs         GIF playback over any embedded-graphics DrawTarget (fully hardware-agnostic)
   wifi/access-point.rs esp-radio access point bring-up (any chip esp-radio supports)
+  storage/             ESP-IDF data partitions + Wi-Fi provisioning credential records
   net/http.rs          HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
   psram/probe.rs       experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
   psram/allocator/     fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
 ```
 
 Nothing in this crate configures a build target, linker script, or `cargo:rustc-cfg`: that is a
-firmware-project concern (its own `.cargo/config.toml`/`build.rs`), not an SDK concern. The only
-exception would be a genuinely reusable, hardware-agnostic init helper, which would get its own
-module/feature the same way as everything else — none exists today.
+firmware-project concern (its own `.cargo/config.toml`/`build.rs`), not an SDK concern. The
+`storage-partitions` template is likewise copied and customized into the firmware project; its
+runner passes the project-owned CSV to `espflash` so a normal firmware flash installs the table.
 
 Each module folder with non-trivial usage has its own `HOW_TO.md` (e.g.
 [`src/wifi/HOW_TO.md`](src/wifi/HOW_TO.md)) explaining when and why to reach for it, with a
@@ -60,6 +61,9 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling           | none                          |
 | `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`              | none                          |
 | `wifi-ap`                 | Wi-Fi AP bring-up + static `embassy-net` IPv4 stack                        | any chip `esp-radio` supports |
+| `wifi-ap-dns`             | Local DNS hostname responder for an access point                            | any chip `esp-radio` supports |
+| `storage-partitions`      | Named ESP-IDF data partition access + development CSV template              | any supported Espressif chip  |
+| `wifi-provisioning`       | Persistent, validated Wi-Fi credentials in `wifi_cred`                      | any supported Espressif chip  |
 | `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                 | none                          |
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                        | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region        | none                          |
@@ -72,6 +76,11 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 [dependencies]
 sdk-firmware = { path = "../sdk-firmware", default-features = false, features = ["chip-esp32s3", "led-ws2812", "wifi-ap", "net-http", "logging-esp-uart", "metrics-heap"] }
 ```
+
+For persistent Wi-Fi provisioning, enable `wifi-provisioning`, copy and customize
+`resources/partitions/development.csv` into the firmware project, then configure its
+`.cargo/config.toml` runner with `--partition-table <project-csv>`. See
+[`src/storage/HOW_TO.md`](src/storage/HOW_TO.md) for the complete one-command flashing workflow.
 
 ```rust
 use sdk_firmware::{led::color::Color, success};

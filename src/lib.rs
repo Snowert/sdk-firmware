@@ -30,5 +30,8 @@ pub mod wifi;
 #[cfg(feature = "net-http")]
 pub mod net;
 
+#[cfg(feature = "storage-partitions")]
+pub mod storage;
+
 #[cfg(any(feature = "psram-probe", feature = "psram-allocator"))]
 pub mod psram;
