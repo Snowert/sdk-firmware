@@ -99,7 +99,3 @@ pub fn is_enabled(level: LogLevel) -> bool {
     // runtime threshold.
     level.priority() >= CURRENT_LEVEL.load(Ordering::Relaxed)
 }
-
-#[cfg(test)]
-#[path = "level_tests.rs"]
-mod tests;

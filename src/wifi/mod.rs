@@ -2,5 +2,4 @@
 //! pattern in sibling files).
 
 #[cfg(feature = "wifi-ap")]
-#[path = "access-point.rs"]
 pub mod access_point;

@@ -10,6 +10,9 @@ use esp_radio::wifi::{
     ap::AccessPointConfig,
 };
 
+#[cfg(feature = "wifi-ap-dns")]
+use super::dns::DnsConfig;
+
 /// Access point parameters. `ssid`/`password` must fit in esp-radio's bounded strings (32 and 64
 /// bytes respectively).
 pub struct ApConfig<'a> {
@@ -17,6 +20,9 @@ pub struct ApConfig<'a> {
     pub ssid: &'a str,
     /// WPA2-Personal passphrase.
     pub password: &'a str,
+    /// Optional local DNS name for the AP. When the `wifi-ap-dns` feature is enabled, pass
+    /// [`Self::dns_config`] to [`run_dns`] to let clients resolve this name to [`Self::address`].
+    pub hostname: Option<&'a str>,
     /// Static IPv4 address the AP itself answers on (clients get their address via the
     /// firmware's own DHCP responder).
     pub address: Ipv4Address,
@@ -24,6 +30,20 @@ pub struct ApConfig<'a> {
     pub prefix_len: u8,
     /// Random seed for the `embassy-net` stack; any fixed non-zero value works.
     pub seed: u64,
+}
+
+#[cfg(feature = "wifi-ap-dns")]
+impl<'a> ApConfig<'a> {
+    /// Returns the DNS responder configuration for this AP when [`Self::hostname`] is set.
+    pub const fn dns_config(&self) -> Option<DnsConfig<'a>> {
+        match self.hostname {
+            Some(hostname) => Some(DnsConfig {
+                hostname,
+                address: self.address,
+            }),
+            None => None,
+        }
+    }
 }
 
 /// Errors returned by [`start_ap`].

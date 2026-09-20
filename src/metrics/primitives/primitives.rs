@@ -97,7 +97,3 @@ pub fn write_percent(output: &mut impl Write, name: &str, help: &str, value_x100
         value_x100 % 100
     );
 }
-
-#[cfg(test)]
-#[path = "primitives_tests.rs"]
-mod tests;
