@@ -5,43 +5,45 @@ use crate::storage::DataPartition;
 
 /// Reads asset-pack bytes without mapping them as executable application data.
 ///
-/// Implement this trait for a project-specific SPI flash reader when assets live outside an
-/// ESP-IDF data partition. The framework only stores metadata in SRAM; large source and decoded
-/// buffers remain caller-owned, typically in PSRAM.
+/// Implement this trait for a project-specific SPI flash reader when assets
+/// live outside an ESP-IDF data partition. The framework only stores metadata
+/// in SRAM; large source and decoded buffers remain caller-owned, typically in
+/// PSRAM.
 pub trait AssetStorage {
-    /// Total readable bytes in the asset source.
-    fn capacity(&self) -> usize;
+	/// Total readable bytes in the asset source.
+	fn capacity(&self) -> usize;
 
-    /// Reads bytes at an offset relative to the asset source start.
-    fn read_into(&mut self, offset: u32, destination: &mut [u8]) -> Result<(), AssetError>;
+	/// Reads bytes at an offset relative to the asset source start.
+	fn read_into(&mut self, offset: u32, destination: &mut [u8]) -> Result<(), AssetError>;
 }
 
 /// [`AssetStorage`] adapter over an ESP-IDF project-owned data partition.
 ///
-/// Construct it from a partition labelled `assets` (or another project label) opened with
-/// [`crate::storage::open_data_partition`].
+/// Construct it from a partition labelled `assets` (or another project label)
+/// opened with [`crate::storage::open_data_partition`].
 pub struct FlashAssetStorage<'a, 'd> {
-    partition: DataPartition<'a, 'd>,
+	partition: DataPartition<'a, 'd>,
 }
 
 impl<'a, 'd> FlashAssetStorage<'a, 'd> {
-    /// Wraps the dedicated asset data partition.
-    pub const fn new(partition: DataPartition<'a, 'd>) -> Self {
-        Self { partition }
-    }
+	/// Wraps the dedicated asset data partition.
+	pub const fn new(partition: DataPartition<'a, 'd>) -> Self {
+		Self { partition }
+	}
 
-    /// Returns the wrapped partition to let the caller reuse its flash borrow elsewhere.
-    pub fn into_partition(self) -> DataPartition<'a, 'd> {
-        self.partition
-    }
+	/// Returns the wrapped partition to let the caller reuse its flash borrow
+	/// elsewhere.
+	pub fn into_partition(self) -> DataPartition<'a, 'd> {
+		self.partition
+	}
 }
 
 impl AssetStorage for FlashAssetStorage<'_, '_> {
-    fn capacity(&self) -> usize {
-        self.partition.capacity()
-    }
+	fn capacity(&self) -> usize {
+		self.partition.capacity()
+	}
 
-    fn read_into(&mut self, offset: u32, destination: &mut [u8]) -> Result<(), AssetError> {
-        self.partition.read(offset, destination).map_err(Into::into)
-    }
+	fn read_into(&mut self, offset: u32, destination: &mut [u8]) -> Result<(), AssetError> {
+		self.partition.read(offset, destination).map_err(Into::into)
+	}
 }

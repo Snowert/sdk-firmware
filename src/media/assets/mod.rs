@@ -1,4 +1,5 @@
-//! Asset-pack metadata, data-partition reads, fitting, and monochrome rendering.
+//! Asset-pack metadata, data-partition reads, fitting, and monochrome
+//! rendering.
 
 /// Asset-pack metadata types and errors.
 pub mod format;
@@ -14,7 +15,8 @@ pub use index::AssetIndex;
 pub use render::{FittedRect, RenderError, fit_to_canvas, render_raw_mono};
 pub use storage::{AssetStorage, FlashAssetStorage};
 
-/// Declares stable asset identifiers without embedding source image bytes into the firmware.
+/// Declares stable asset identifiers without embedding source image bytes into
+/// the firmware.
 ///
 /// ```ignore
 /// asset_manifest! {

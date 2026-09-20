@@ -2,10 +2,11 @@
 #![warn(missing_docs)]
 //! Modular, feature-gated building blocks for Espressif `no_std` firmwares.
 //!
-//! Modules are grouped by theme (`logging`, `metrics`, `led`, `display`, `media`, `wifi`, `net`,
-//! `psram`), and within a theme, hardware-touching code is split by functional variant (e.g. a
-//! monochrome vs. a color display) or by hardware family (e.g. Xtensa vs. RISC-V cycle counting)
-//! rather than hardcoded to one chip. A firmware selects exactly one `chip-*` feature plus
+//! Modules are grouped by theme (`logging`, `metrics`, `led`, `display`,
+//! `media`, `wifi`, `net`, `psram`), and within a theme, hardware-touching code
+//! is split by functional variant (e.g. a monochrome vs. a color display) or by
+//! hardware family (e.g. Xtensa vs. RISC-V cycle counting) rather than
+//! hardcoded to one chip. A firmware selects exactly one `chip-*` feature plus
 //! whichever functional features it needs; see `README.md` for the full list.
 
 #[cfg(test)]

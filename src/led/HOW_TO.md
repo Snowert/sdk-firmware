@@ -3,7 +3,8 @@
 ## When to use it
 
 - `led::color`: any firmware that needs an RGB `Color` type with named/hex parsing (HTTP body,
-  CLI, config file, ...) — independent of any specific LED driver.
+  CLI, config file, ...) — independent of any specific LED driver. It also provides nearest-name
+  lookup for caller-provided RAL Classic tables.
 - `led::ws2812`: any firmware driving one or more WS2812/NeoPixel LEDs over RMT.
 
 ## Why
@@ -43,6 +44,20 @@
 3. Run it from a task/core that can afford to block until the frame is transmitted (a few tens of
    microseconds per LED) — don't call it directly from a latency-sensitive path like an HTTP
    handler; hand the color off through a queue to a dedicated worker instead.
+
+4. Add RAL naming when a firmware embeds a compatible CSV table:
+
+  ```rust
+  use sdk_firmware::led::color::Color;
+
+  let ral_table = include_str!("../resources/ral_classic.csv");
+  let color: Color = "#BB1F11".into();
+  assert_eq!(color.ral_name(ral_table), Some("Traffic red"));
+  ```
+
+  The SDK expects the columns `RAL,RGB,...,English,...` and returns `None` when the closest
+  entry is farther than [`crate::led::color::RAL_MAX_DISTANCE`]. The table stays owned by the
+  firmware so projects can choose their language and flash asset.
 
 ## Notes
 

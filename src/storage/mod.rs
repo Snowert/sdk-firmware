@@ -3,8 +3,8 @@
 pub mod partitions;
 
 pub use partitions::{
-    DEVELOPMENT_PARTITION_TABLE_CSV, DataPartition, PartitionError, WIFI_CREDENTIALS_PARTITION,
-    development_partition_table_csv, open_data_partition,
+	DEVELOPMENT_PARTITION_TABLE_CSV, DataPartition, PartitionError, WIFI_CREDENTIALS_PARTITION,
+	development_partition_table_csv, open_data_partition,
 };
 
 #[cfg(feature = "wifi-provisioning")]
@@ -12,7 +12,7 @@ pub mod wifi_credentials;
 
 #[cfg(feature = "wifi-provisioning")]
 pub use wifi_credentials::{
-    CredentialError, CredentialStore, WifiCredentials, open_wifi_credential_store,
+	CredentialError, CredentialStore, WifiCredentials, open_wifi_credential_store,
 };
 
 #[cfg(feature = "storage-records")]
@@ -21,6 +21,6 @@ pub mod records;
 
 #[cfg(feature = "storage-records")]
 pub use records::{
-    KvError, KvStore, RecordCodec, RecordError, RecordTable, SnapshotError, SnapshotStore,
-    StorageCodec, ValueError,
+	KvError, KvStore, RecordCodec, RecordError, RecordTable, SnapshotError, SnapshotStore,
+	StorageCodec, ValueError,
 };

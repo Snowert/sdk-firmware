@@ -15,7 +15,7 @@ src/
   logging/            level model (generic) + esp_uart.rs backend (any Espressif chip)
   metrics/            Counter/Gauge/formatting (generic) + heap.rs, cpu_xtensa.rs (hardware-specific)
   led/
-    color.rs           RGB color type + named/hex parsing (fully hardware-agnostic, always available)
+    color.rs           RGB color type + named/hex/RAL parsing (fully hardware-agnostic, always available)
     ws2812.rs          RMT WS2812 driver (any chip with RMT)
   display/
     ssd1306_mono/      monochrome OLED driver: driver.rs (I2C), text.rs (grid text), graphics.rs (pixels)
@@ -25,6 +25,7 @@ src/
   wifi/access-point.rs esp-radio access point bring-up (any chip esp-radio supports)
   storage/             ESP-IDF data partitions + Wi-Fi provisioning credential records
   net/http.rs          HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
+  net/dhcp.rs          configurable bounded DHCP responder for static IPv4 networks
   psram/probe.rs       experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
   psram/allocator/     fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
 ```
@@ -56,7 +57,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | *(always on)*             | `metrics::{Counter, Gauge}` + Prometheus-style formatting                  | none                          |
 | `metrics-heap`            | Heap gauges from `esp-alloc`                                               | any chip `esp-alloc` supports |
 | `metrics-cpu-xtensa`      | CPU usage gauge via the Xtensa cycle counter                               | Xtensa only (esp32/s2/s3)     |
-| *(always on)*             | `led::color::Color`: RGB type + named/hex parsing                          | none                          |
+| *(always on)*             | `led::color::Color`: RGB type + named/hex/RAL parsing                       | none                          |
 | `led-ws2812`              | WS2812 RMT driver                                                          | any chip with RMT             |
 | `display-ssd1306-mono`    | SSD1306 monochrome OLED: text mode + graphics adapter                      | any chip with I2C             |
 | `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling            | none                          |
@@ -68,6 +69,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `wifi-provisioning`       | Persistent, validated Wi-Fi credentials in `wifi_cred`                     | any supported Espressif chip  |
 | `storage-records`         | Bounded typed KV, record tables, and rollback snapshots                    | any supported Espressif chip  |
 | `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                 | none                          |
+| `net-dhcp`                | Configurable bounded DHCP responder for static IPv4 access points           | none                          |
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                        | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region        | none                          |
 | `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`          | any Espressif chip            |

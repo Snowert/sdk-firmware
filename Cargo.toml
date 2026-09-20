@@ -96,6 +96,9 @@ storage-records = ["storage-partitions", "dep:heapless"]
 # dependency at all.
 net-http = ["dep:embassy-net", "dep:embassy-time", "dep:heapless"]
 
+# Bounded DHCP responder for static IPv4 access-point networks.
+net-dhcp = ["dep:embassy-net"]
+
 # Experimental PSRAM controller probe. Board/board-revision specific; see module docs before use.
 # Requires a chip with PSRAM support (esp32/esp32s2/esp32s3).
 psram-probe = ["dep:esp-hal"]
@@ -105,7 +108,7 @@ psram-probe = ["dep:esp-hal"]
 psram-allocator = ["dep:critical-section"]
 
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "psram-probe", "psram-allocator"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-dhcp", "psram-probe", "psram-allocator"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

@@ -1,8 +1,10 @@
-//! Fixed-block allocator over an already-mapped PSRAM (or other external memory) region.
+//! Fixed-block allocator over an already-mapped PSRAM (or other external
+//! memory) region.
 //!
-//! Hardware-agnostic: this only manages a raw byte range, given as a `&mut [u8]` — it has no
-//! `esp_hal`/`Psram` dependency at all. Map memory yourself (and confirm doing so is safe on your
-//! specific board first, see [`crate::psram::probe`]) and pass the resulting slice in.
+//! Hardware-agnostic: this only manages a raw byte range, given as a `&mut
+//! [u8]` — it has no `esp_hal`/`Psram` dependency at all. Map memory yourself
+//! (and confirm doing so is safe on your specific board first, see
+//! [`crate::psram::probe`]) and pass the resulting slice in.
 
 mod arena;
 mod concurrent;
