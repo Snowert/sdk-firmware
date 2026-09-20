@@ -21,7 +21,7 @@ pub mod led;
 #[cfg(any(feature = "display-ssd1306-mono", feature = "display-text-scroll"))]
 pub mod display;
 
-#[cfg(feature = "media-gif")]
+#[cfg(any(feature = "media-gif", feature = "media-assets"))]
 pub mod media;
 
 #[cfg(feature = "wifi-ap")]

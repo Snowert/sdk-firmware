@@ -48,6 +48,11 @@ impl<'a, 'd> DataPartition<'a, 'd> {
         self.region.capacity()
     }
 
+    /// Smallest erasable unit of the underlying flash device, in bytes.
+    pub const fn erase_size() -> usize {
+        FlashStorage::ERASE_SIZE
+    }
+
     /// Reads bytes at an offset relative to the partition start.
     pub fn read(&mut self, offset: u32, bytes: &mut [u8]) -> Result<(), PartitionError> {
         self.region

@@ -99,3 +99,80 @@ Use `store.save_from_str(ssid, password)` in a provisioning handler, or build
 already validated. Records are versioned, checksum-validated, and fixed-size. `save` avoids a
 flash rewrite when the stored values are unchanged; `clear` erases the data partition for a
 provisioning reset.
+
+## Typed KV and record tables
+
+Enable `storage-records` for two lightweight alternatives to SQLite:
+
+```toml
+sdk-firmware = { path = "...", features = ["storage-records", "chip-esp32s3"] }
+```
+
+Give each collection its own writable data partition in the firmware's copied `partitions.csv`.
+Use `open_data_partition` with that label, then pass the partition to one collection. `KvStore`
+and `RecordTable` append fixed 256-byte entries and read the newest valid entry, so no unbounded
+allocation, SQL parser, filesystem, or full-partition rewrite is required for a normal write. An
+interrupted write is ignored because its commit marker is written last.
+
+Use `KvStore` for a small set of typed settings identified by string keys:
+
+```rust
+use sdk_firmware::storage::{KvStore, open_data_partition};
+
+let settings_partition = open_data_partition(&mut flash, &mut table, "settings")?;
+let mut settings = KvStore::new(settings_partition)?;
+settings.set("brightness", &42_u8)?;
+let brightness: Option<u8> = settings.get("brightness")?;
+settings.delete("brightness")?;
+```
+
+Use `RecordTable` for a collection keyed by a numeric identifier:
+
+```rust
+use sdk_firmware::storage::{RecordTable, open_data_partition};
+
+let users_partition = open_data_partition(&mut flash, &mut table, "users")?;
+let mut users = RecordTable::new(users_partition)?;
+users.insert(1, &42_u32)?;
+users.update(1, &43_u32)?;
+let user: Option<u32> = users.get(1)?;
+users.delete(1)?;
+```
+
+`u8`/`u16`/`u32`/`u64`, signed integer variants, `bool`, and `heapless::String<N>` implement
+`StorageCodec`. Application records implement the same trait with a stable bounded byte layout;
+`RecordCodec` is automatically provided for every `StorageCodec`. A KV value can encode up to 212
+bytes and a table record up to 240 bytes.
+
+Each partition has a fixed number of entries: `KvStore::capacity()` and `RecordTable::capacity()`
+report it. Updates and deletes consume another slot, so handle `KvError::Full` or
+`RecordError::Full` by compacting application state into a replacement partition or by calling
+`clear` only when dropping all stored data is acceptable.
+
+## Rollback snapshots
+
+Use `SnapshotStore` when the application needs one current state and one previous state rather
+than a history of individual KV/table mutations. It is the lightweight, persistent equivalent of a
+fake transaction: a new state is fully committed to the inactive bank before it becomes current.
+If power fails during the write, the previous bank stays current. `rollback` promotes the previous
+bank as a new commit, so it can be called again to toggle between the last two states.
+
+Reserve a dedicated partition with at least two flash erase sectors. The development template
+includes `state` at `0x301000`, sized to `0x2000` (two 4 KiB sectors). Do not share this partition
+with a KV or record table.
+
+```rust
+use sdk_firmware::storage::{SnapshotStore, open_data_partition};
+
+let state_partition = open_data_partition(&mut flash, &mut table, "state")?;
+let mut state = SnapshotStore::<1024>::new(state_partition)?;
+
+state.save(&42_u32)?;
+state.save(&43_u32)?;
+let restored: u32 = state.rollback()?; // 42 is current again
+let current: Option<u32> = state.load()?;
+```
+
+`MAX_BYTES` is an explicit upper bound on the encoded state and must fit in one bank after its
+16-byte metadata header. The store skips a write when its encoded bytes match the current state.
+`clear` erases both banks and removes both the current and rollback state.

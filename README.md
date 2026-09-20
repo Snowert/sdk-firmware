@@ -21,6 +21,7 @@ src/
     ssd1306_mono/      monochrome OLED driver: driver.rs (I2C), text.rs (grid text), graphics.rs (pixels)
     text/scroll.rs     driver-independent text scrolling (fully hardware-agnostic)
   media/gif.rs         GIF playback over any embedded-graphics DrawTarget (fully hardware-agnostic)
+  media/assets/        asset-pack index, flash-partition reads, fitting, raw monochrome rendering
   wifi/access-point.rs esp-radio access point bring-up (any chip esp-radio supports)
   storage/             ESP-IDF data partitions + Wi-Fi provisioning credential records
   net/http.rs          HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
@@ -58,12 +59,14 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | *(always on)*             | `led::color::Color`: RGB type + named/hex parsing                          | none                          |
 | `led-ws2812`              | WS2812 RMT driver                                                          | any chip with RMT             |
 | `display-ssd1306-mono`    | SSD1306 monochrome OLED: text mode + graphics adapter                      | any chip with I2C             |
-| `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling           | none                          |
+| `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling            | none                          |
 | `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`              | none                          |
+| `media-assets`            | Asset packs in data flash, bounded index, fitting, and `RawMono` rendering | any supported Espressif chip  |
 | `wifi-ap`                 | Wi-Fi AP bring-up + static `embassy-net` IPv4 stack                        | any chip `esp-radio` supports |
-| `wifi-ap-dns`             | Local DNS hostname responder for an access point                            | any chip `esp-radio` supports |
-| `storage-partitions`      | Named ESP-IDF data partition access + development CSV template              | any supported Espressif chip  |
-| `wifi-provisioning`       | Persistent, validated Wi-Fi credentials in `wifi_cred`                      | any supported Espressif chip  |
+| `wifi-ap-dns`             | Local DNS hostname responder for an access point                           | any chip `esp-radio` supports |
+| `storage-partitions`      | Named ESP-IDF data partition access + development CSV template             | any supported Espressif chip  |
+| `wifi-provisioning`       | Persistent, validated Wi-Fi credentials in `wifi_cred`                     | any supported Espressif chip  |
+| `storage-records`         | Bounded typed KV, record tables, and rollback snapshots                    | any supported Espressif chip  |
 | `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                 | none                          |
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                        | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region        | none                          |

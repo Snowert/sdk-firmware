@@ -14,3 +14,13 @@ pub mod wifi_credentials;
 pub use wifi_credentials::{
     CredentialError, CredentialStore, WifiCredentials, open_wifi_credential_store,
 };
+
+#[cfg(feature = "storage-records")]
+/// Bounded typed key-value and numeric record-table stores.
+pub mod records;
+
+#[cfg(feature = "storage-records")]
+pub use records::{
+    KvError, KvStore, RecordCodec, RecordError, RecordTable, SnapshotError, SnapshotStore,
+    StorageCodec, ValueError,
+};

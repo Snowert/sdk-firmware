@@ -3,3 +3,7 @@
 
 #[cfg(feature = "media-gif")]
 pub mod gif;
+
+#[cfg(feature = "media-assets")]
+/// Asset-pack indexing, data-partition reads, fitting, and raw monochrome rendering.
+pub mod assets;
