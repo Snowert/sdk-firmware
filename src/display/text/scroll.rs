@@ -102,3 +102,7 @@ impl<'a> Scroller<'a> {
         self.state = State::Paused;
     }
 }
+
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod tests;

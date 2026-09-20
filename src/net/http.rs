@@ -140,3 +140,7 @@ async fn write_all(socket: &mut TcpSocket<'_>, data: &[u8]) -> Result<(), Respon
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "http_tests.rs"]
+mod tests;

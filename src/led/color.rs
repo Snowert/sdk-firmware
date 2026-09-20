@@ -4,7 +4,7 @@
 //! any future color-consuming driver) builds on top of this instead of reimplementing parsing.
 
 /// RGB color.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Color {
     /// Red component.
     pub red: u8,
@@ -124,3 +124,7 @@ fn hex_digit(value: u8) -> Option<u8> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "color_tests.rs"]
+mod tests;

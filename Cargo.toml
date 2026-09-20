@@ -5,7 +5,7 @@ edition = "2024"
 description = "Modular, feature-gated building blocks for Espressif no_std firmwares."
 
 [dependencies]
-esp-hal = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-hal", features = ["unstable", "log-04"] }
+esp-hal = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-hal", features = ["unstable", "log-04"], optional = true }
 portable-atomic = { version = "1.15.0", default-features = false }
 esp-println = { version = "0.18.0", default-features = false, features = ["uart", "log-04"], optional = true }
 esp-sync = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-sync", optional = true }
@@ -20,6 +20,9 @@ embedded-graphics = { version = "0.8", optional = true }
 embedded-hal = { version = "1.0.0", optional = true }
 tinygif = { version = "0.0.4", features = ["8k"], optional = true }
 critical-section = { version = "1.2.0", optional = true }
+
+[dev-dependencies]
+critical-section = { version = "1.2.0", features = ["std"] }
 
 [features]
 default = []
@@ -50,15 +53,15 @@ logging-esp-uart = ["dep:esp-println", "dep:embassy-sync", "dep:esp-sync"]
 metrics-heap = ["dep:esp-alloc"]
 
 # CPU usage gauge via the Xtensa cycle counter. Xtensa chips only (esp32/esp32s2/esp32s3).
-metrics-cpu-xtensa = []
+metrics-cpu-xtensa = ["dep:esp-hal"]
 
 # WS2812 (NeoPixel) RMT driver. `led::color::Color` (named/hex parsing) is always available and
 # needs no feature. Any chip with RMT.
-led-ws2812 = []
+led-ws2812 = ["dep:esp-hal"]
 
 # SSD1306 I2C OLED driver: bufferless text mode plus a buffered graphics adapter. Any chip with
 # esp-hal I2C support.
-display-ssd1306-mono = ["dep:ssd1306", "dep:embedded-graphics", "dep:embassy-sync", "dep:esp-sync"]
+display-ssd1306-mono = ["dep:esp-hal", "dep:ssd1306", "dep:embedded-graphics", "dep:embassy-sync", "dep:esp-sync"]
 
 # Hardware-agnostic fixed-width character-grid text scrolling (banners, text-overflow scrolling).
 display-text-scroll = []
@@ -68,7 +71,7 @@ media-gif = ["dep:embedded-graphics", "dep:embedded-hal", "dep:tinygif"]
 
 # Wi-Fi access point bring-up (esp-radio) and a static embassy-net IPv4 stack. Any chip esp-radio
 # supports.
-wifi-ap = ["dep:esp-radio", "dep:embassy-net", "dep:heapless"]
+wifi-ap = ["dep:esp-hal", "dep:esp-radio", "dep:embassy-net", "dep:heapless"]
 
 # Bounded, allocation-free HTTP/1.1 request/response helpers over embassy-net. No chip/vendor
 # dependency at all.
@@ -76,7 +79,7 @@ net-http = ["dep:embassy-net", "dep:embassy-time", "dep:heapless"]
 
 # Experimental PSRAM controller probe. Board/board-revision specific; see module docs before use.
 # Requires a chip with PSRAM support (esp32/esp32s2/esp32s3).
-psram-probe = []
+psram-probe = ["dep:esp-hal"]
 
 # Fixed-block allocator over an already-mapped external memory region (e.g. PSRAM). No
 # chip/vendor dependency: it only manages a raw pointer/size the firmware already mapped.

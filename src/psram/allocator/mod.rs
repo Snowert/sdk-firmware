@@ -32,3 +32,6 @@ pub use size_class::SizeClass;
 pub use string::{StringHandle, StringPool};
 pub use typed::{TypedHandle, TypedPool};
 pub use vector::ContiguousVector;
+
+#[cfg(test)]
+mod tests;

@@ -3,7 +3,7 @@
 use core::sync::atomic::{AtomicU8, Ordering};
 
 /// Log levels accepted by firmware-defined runtime controls (e.g. an HTTP `/log` route).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum LogLevel {
     /// Most verbose level, for step-by-step diagnostics.
@@ -99,3 +99,7 @@ pub fn is_enabled(level: LogLevel) -> bool {
     // runtime threshold.
     level.priority() >= CURRENT_LEVEL.load(Ordering::Relaxed)
 }
+
+#[cfg(test)]
+#[path = "level_tests.rs"]
+mod tests;

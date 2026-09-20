@@ -8,6 +8,9 @@
 //! rather than hardcoded to one chip. A firmware selects exactly one `chip-*` feature plus
 //! whichever functional features it needs; see `README.md` for the full list.
 
+#[cfg(test)]
+extern crate std;
+
 #[macro_use]
 pub mod logging;
 
