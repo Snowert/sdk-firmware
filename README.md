@@ -12,23 +12,29 @@ variant or hardware family rather than hardcoded to one chip:
 
 ```
 src/
-  logging/            level model (generic) + esp_uart.rs backend (any Espressif chip)
-  metrics/            Counter/Gauge/formatting (generic) + heap.rs, cpu_xtensa.rs (hardware-specific)
-  led/
-    color.rs           RGB color type + named/hex/RAL parsing (fully hardware-agnostic, always available)
-    ws2812.rs          RMT WS2812 driver (any chip with RMT)
   display/
-    ssd1306_mono/      monochrome OLED driver: driver.rs (I2C), text.rs (grid text), graphics.rs (pixels)
-    text/scroll.rs     driver-independent text scrolling (fully hardware-agnostic)
-  media/gif.rs         GIF playback over any embedded-graphics DrawTarget (fully hardware-agnostic)
-  media/assets/        asset-pack index, flash-partition reads, fitting, raw monochrome rendering
-  wifi/access-point.rs esp-radio access point bring-up (any chip esp-radio supports)
-  storage/             ESP-IDF data partitions + Wi-Fi provisioning credential records
-  net/http.rs          HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
-  net/dhcp.rs          configurable bounded DHCP responder for static IPv4 networks
-  psram/probe.rs       experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
-  psram/allocator/     fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
-  system/reset_button.rs  interrupt-driven factory-reset button gestures, reset-action registry, reboot delay
+    ssd1306_mono/         monochrome OLED driver: driver.rs (I2C), text.rs (grid text), graphics.rs (pixels)
+    text/
+      scroll.rs        driver-independent text scrolling (fully hardware-agnostic)
+  led/
+    color.rs              RGB color type + named/hex/RAL parsing (fully hardware-agnostic, always available)
+    ws2812.rs             RMT WS2812 driver (any chip with RMT)
+  media/
+    assets/           asset-pack index, flash-partition reads, fitting, raw monochrome rendering
+    gif.rs            GIF playback over any embedded-graphics DrawTarget (fully hardware-agnostic)
+  metrics/                Counter/Gauge/formatting (generic) + heap.rs, cpu_xtensa.rs (hardware-specific)
+  net/
+    dhcp.rs             configurable bounded DHCP responder for static IPv4 networks
+    http.rs             HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
+  logging/                level model (generic) + esp_uart.rs backend (any Espressif chip)
+  psram/
+    allocator/        fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
+    probe.rs          experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
+  storage/                ESP-IDF data partitions + Wi-Fi provisioning credential records
+  system/
+    reset_button.rs  interrupt-driven factory-reset button gestures, reset-action registry, reboot delay
+  wifi/
+    access-point.rs    esp-radio access point bring-up (any chip esp-radio supports)
 ```
 
 Nothing in this crate configures a build target, linker script, or `cargo:rustc-cfg`: that is a
@@ -50,32 +56,32 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 
 ## Features
 
-| Feature                   | Adds                                                                       | Hardware scope                |
-| ------------------------- | -------------------------------------------------------------------------- | ----------------------------- |
-| *(always on)*             | `logging::LogLevel` (level model, no I/O)                                  | none                          |
-| `logging-esp-uart`        | UART logging backend (`success!`, `info!`, `warning!`, `error!`, `cyber!`) | any Espressif chip            |
-| `debug-logs`/`trace-logs` | Enables `debug!`/`trace!` (compiled out otherwise)                         | none                          |
-| *(always on)*             | `metrics::{Counter, Gauge}` + Prometheus-style formatting                  | none                          |
-| `metrics-heap`            | Heap gauges from `esp-alloc`                                               | any chip `esp-alloc` supports |
-| `metrics-cpu-xtensa`      | CPU usage gauge via the Xtensa cycle counter                               | Xtensa only (esp32/s2/s3)     |
+| Feature                   | Adds                                                                        | Hardware scope                |
+| ------------------------- | --------------------------------------------------------------------------- | ----------------------------- |
+| *(always on)*             | `logging::LogLevel` (level model, no I/O)                                   | none                          |
+| `logging-esp-uart`        | UART logging backend (`success!`, `info!`, `warning!`, `error!`, `cyber!`)  | any Espressif chip            |
+| `debug-logs`/`trace-logs` | Enables `debug!`/`trace!` (compiled out otherwise)                          | none                          |
+| *(always on)*             | `metrics::{Counter, Gauge}` + Prometheus-style formatting                   | none                          |
+| `metrics-heap`            | Heap gauges from `esp-alloc`                                                | any chip `esp-alloc` supports |
+| `metrics-cpu-xtensa`      | CPU usage gauge via the Xtensa cycle counter                                | Xtensa only (esp32/s2/s3)     |
 | *(always on)*             | `led::color::Color`: RGB type + named/hex/RAL parsing                       | none                          |
-| `led-ws2812`              | WS2812 RMT driver                                                          | any chip with RMT             |
-| `display-ssd1306-mono`    | SSD1306 monochrome OLED: text mode + graphics adapter                      | any chip with I2C             |
-| `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling            | none                          |
-| `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`              | none                          |
-| `media-assets`            | Asset packs in data flash, bounded index, fitting, and `RawMono` rendering | any supported Espressif chip  |
-| `wifi-ap`                 | Wi-Fi AP bring-up + static `embassy-net` IPv4 stack                        | any chip `esp-radio` supports |
-| `wifi-ap-dns`             | Local DNS hostname responder for an access point                           | any chip `esp-radio` supports |
-| `storage-partitions`      | Named ESP-IDF data partition access + development CSV template             | any supported Espressif chip  |
-| `wifi-provisioning`       | Persistent, validated Wi-Fi credentials in `wifi_cred`                     | any supported Espressif chip  |
-| `storage-records`         | Bounded typed KV, record tables, and rollback snapshots                    | any supported Espressif chip  |
-| `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                 | none                          |
+| `led-ws2812`              | WS2812 RMT driver                                                           | any chip with RMT             |
+| `display-ssd1306-mono`    | SSD1306 monochrome OLED: text mode + graphics adapter                       | any chip with I2C             |
+| `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling             | none                          |
+| `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`               | none                          |
+| `media-assets`            | Asset packs in data flash, bounded index, fitting, and `RawMono` rendering  | any supported Espressif chip  |
+| `wifi-ap`                 | Wi-Fi AP bring-up + static `embassy-net` IPv4 stack                         | any chip `esp-radio` supports |
+| `wifi-ap-dns`             | Local DNS hostname responder for an access point                            | any chip `esp-radio` supports |
+| `storage-partitions`      | Named ESP-IDF data partition access + development CSV template              | any supported Espressif chip  |
+| `wifi-provisioning`       | Persistent, validated Wi-Fi credentials in `wifi_cred`                      | any supported Espressif chip  |
+| `storage-records`         | Bounded typed KV, record tables, and rollback snapshots                     | any supported Espressif chip  |
+| `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                  | none                          |
 | `net-dhcp`                | Configurable bounded DHCP responder for static IPv4 access points           | none                          |
-| `psram-probe`             | Experimental, board-specific PSRAM controller probe                        | esp32/esp32s2/esp32s3 only    |
-| `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region        | none                          |
+| `psram-probe`             | Experimental, board-specific PSRAM controller probe                         | esp32/esp32s2/esp32s3 only    |
+| `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region         | none                          |
 | `system-reset-button`     | Long/short/multiple-press factory-reset button, reset actions, reboot delay | any chip with a GPIO input    |
-| `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`          | any Espressif chip            |
-| `all`                     | Every functional feature above (still pick one `chip-*`)                   | —                             |
+| `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`           | any Espressif chip            |
+| `all`                     | Every functional feature above (still pick one `chip-*`)                    | —                             |
 
 ## Usage
 

@@ -5,4 +5,5 @@
 //! display it feeds text into does.
 
 #[cfg(feature = "display-text-scroll")]
+/// Driver-independent scrolling/paging over fixed-width character-grid text.
 pub mod scroll;

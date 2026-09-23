@@ -1,4 +1,4 @@
-# Net (HTTP) — HOW TO
+# Net (HTTP, DHCP) — HOW TO
 
 ## When to use it
 
@@ -56,3 +56,34 @@ API, ...) over `embassy-net`, with fixed-size buffers and no heap allocation in 
   `RequestError::TooLarge` instead of growing memory.
 - Pair with the `metrics` module's [`crate::metrics::write_counter`]/[`crate::metrics::Counter`]
   to track requests/errors, and [`HEADER_OK_METRICS`] to serve them.
+
+## DHCP (access-point networks)
+
+Any `wifi-ap` firmware whose clients should get an IPv4 lease automatically instead of needing a
+static address configured by hand.
+
+```toml
+sdk-firmware = { path = "...", features = ["net-dhcp"] }
+```
+
+```rust
+use sdk_firmware::net::dhcp::{run_server, DhcpConfig};
+
+let config = DhcpConfig {
+    server: stack_address,       // the AP's own address, e.g. from `ApConfig::address`
+    subnet: [255, 255, 255, 0],
+    pool_start: 10,              // leases start at server_octets[0..3] + `.10`
+    pool_size: 50,               // up to server_octets[0..3] + `.59`
+    dns: stack_address,          // advertise the AP itself as DNS, or another resolver
+    lease_seconds: 3600,
+};
+
+spawner.spawn(dhcp_task(stack, config))?; // task body should `await run_server(stack, config)`
+```
+
+`run_server` never returns; run it as its own task. The responder is a single fixed-size
+request/response buffer pair (576 bytes each, the minimum DHCP/BOOTP size): it answers `DISCOVER`
+and `REQUEST` only, deriving each client's leased host octet deterministically from its MAC
+address modulo `pool_size`, so the same client keeps the same address across renewals without a
+lease table to store. It is meant for small, closed access-point networks, not as a general
+DHCP server.
