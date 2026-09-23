@@ -2,7 +2,6 @@
 
 use core::marker::PhantomData;
 use core::mem::{align_of, size_of};
-
 use super::arena::PsramArena;
 use super::error::PoolError;
 use super::handle::{BlockHandle, PoolId, next_pool_id};

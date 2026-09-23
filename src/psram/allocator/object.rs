@@ -8,7 +8,6 @@
 
 use core::any::TypeId;
 use core::mem::{align_of, size_of};
-
 use super::arena::PsramArena;
 use super::error::PoolError;
 use super::handle::BlockHandle;

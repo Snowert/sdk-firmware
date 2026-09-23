@@ -6,7 +6,6 @@
 
 use core::marker::PhantomData;
 use core::mem::{align_of, size_of};
-
 use super::arena::PsramArena;
 use super::contiguous::ContiguousBlocks;
 use super::error::PoolError;

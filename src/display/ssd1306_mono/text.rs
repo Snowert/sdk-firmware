@@ -3,7 +3,6 @@
 
 use embassy_sync::mutex::Mutex;
 use esp_sync::RawMutex;
-
 use super::driver::TextDisplay;
 
 /// Display guarded by a mutex so it can be shared between tasks/cores.

@@ -1,7 +1,6 @@
 extern crate std;
 
 use std::string::String;
-
 use super::{Counter, Gauge, write_counter, write_gauge, write_percent};
 
 #[test]

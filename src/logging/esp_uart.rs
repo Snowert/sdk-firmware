@@ -6,7 +6,6 @@
 use core::fmt::Arguments;
 use embassy_sync::blocking_mutex::Mutex;
 use esp_sync::RawMutex;
-
 use super::{LogLevel, is_enabled};
 
 // ANSI sequences are emitted around every line. They preserve readable levels

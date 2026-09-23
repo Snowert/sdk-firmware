@@ -5,7 +5,6 @@
 //! blocks, so the string is usable as a plain `&str`/`&[u8]` with no copy.
 
 use core::str;
-
 use super::arena::PsramArena;
 use super::contiguous::ContiguousBlocks;
 use super::error::PoolError;

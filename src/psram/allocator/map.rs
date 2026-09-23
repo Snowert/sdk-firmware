@@ -6,7 +6,6 @@
 //! table ready.
 
 use core::hash::{Hash, Hasher};
-
 use super::arena::PsramArena;
 use super::error::PoolError;
 use super::typed::{TypedHandle, TypedPool};

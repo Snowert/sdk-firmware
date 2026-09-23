@@ -5,9 +5,7 @@
 //! firmware already has one, via `esp_hal`).
 
 use core::cell::RefCell;
-
 use critical_section::Mutex;
-
 use super::arena::{CLASS_COUNT, ClassStats, PsramArena};
 use super::error::PoolError;
 use super::handle::BlockHandle;

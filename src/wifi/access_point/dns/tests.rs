@@ -1,5 +1,4 @@
 use embassy_net::Ipv4Address;
-
 use super::{DnsConfig, server::answer};
 
 #[test]
