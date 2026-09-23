@@ -2,7 +2,6 @@
 //! partition.
 
 use heapless::String;
-
 use super::partitions::{
 	DataPartition, PartitionError, WIFI_CREDENTIALS_PARTITION, open_data_partition,
 };
@@ -135,6 +134,36 @@ impl<'a, 'd> CredentialStore<'a, 'd> {
 	pub fn clear(&mut self) -> Result<(), CredentialError> {
 		self.partition.erase(0, self.partition.capacity() as u32)?;
 		Ok(())
+	}
+}
+
+/// A [`ResetAction`](crate::system::ResetAction) that erases stored Wi-Fi
+/// credentials. The reset button module clears nothing on its own; register
+/// this explicitly to make a reset gesture erase Wi-Fi provisioning.
+#[cfg(feature = "system-reset-button")]
+pub struct WifiCredentialsResetAction<'a, 'p, 'd> {
+	store: &'a mut CredentialStore<'p, 'd>,
+}
+
+#[cfg(feature = "system-reset-button")]
+impl<'a, 'p, 'd> WifiCredentialsResetAction<'a, 'p, 'd> {
+	/// Wraps a credential store so it can be listed alongside other
+	/// [`ResetAction`](crate::system::ResetAction)s.
+	pub fn new(store: &'a mut CredentialStore<'p, 'd>) -> Self {
+		Self { store }
+	}
+}
+
+#[cfg(feature = "system-reset-button")]
+impl crate::system::ResetAction for WifiCredentialsResetAction<'_, '_, '_> {
+	fn name(&self) -> &'static str {
+		"wifi_credentials"
+	}
+
+	fn execute(&mut self) -> Result<(), crate::system::ResetActionError> {
+		self.store
+			.clear()
+			.map_err(|_| crate::system::ResetActionError { action: self.name() })
 	}
 }
 

@@ -36,3 +36,6 @@ pub mod storage;
 
 #[cfg(any(feature = "psram-probe", feature = "psram-allocator"))]
 pub mod psram;
+
+#[cfg(feature = "system-reset-button")]
+pub mod system;

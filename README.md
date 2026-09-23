@@ -28,6 +28,7 @@ src/
   net/dhcp.rs          configurable bounded DHCP responder for static IPv4 networks
   psram/probe.rs       experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
   psram/allocator/     fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
+  system/reset_button.rs  interrupt-driven factory-reset button gestures, reset-action registry, reboot delay
 ```
 
 Nothing in this crate configures a build target, linker script, or `cargo:rustc-cfg`: that is a
@@ -72,6 +73,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `net-dhcp`                | Configurable bounded DHCP responder for static IPv4 access points           | none                          |
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                        | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region        | none                          |
+| `system-reset-button`     | Long/short/multiple-press factory-reset button, reset actions, reboot delay | any chip with a GPIO input    |
 | `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`          | any Espressif chip            |
 | `all`                     | Every functional feature above (still pick one `chip-*`)                   | —                             |
 

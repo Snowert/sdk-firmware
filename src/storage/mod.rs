@@ -15,6 +15,9 @@ pub use wifi_credentials::{
 	CredentialError, CredentialStore, WifiCredentials, open_wifi_credential_store,
 };
 
+#[cfg(all(feature = "wifi-provisioning", feature = "system-reset-button"))]
+pub use wifi_credentials::WifiCredentialsResetAction;
+
 #[cfg(feature = "storage-records")]
 /// Bounded typed key-value and numeric record-table stores.
 pub mod records;
@@ -24,3 +27,6 @@ pub use records::{
 	KvError, KvStore, RecordCodec, RecordError, RecordTable, SnapshotError, SnapshotStore,
 	StorageCodec, ValueError,
 };
+
+#[cfg(all(feature = "storage-records", feature = "system-reset-button"))]
+pub use records::{KvStoreResetAction, RecordTableResetAction, SnapshotStoreResetAction};

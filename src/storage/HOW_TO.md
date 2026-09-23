@@ -2,7 +2,7 @@
 
 ## Features
 
-Enable the project-owned partition APIs and Wi-Fi credential record:
+Enable the project-owned partition APIs and Wi-Fi credential record (optionnal):
 
 ```toml
 sdk-firmware = { path = "...", features = ["storage-partitions", "wifi-provisioning", "chip-esp32s3"] }
@@ -100,6 +100,9 @@ already validated. Records are versioned, checksum-validated, and fixed-size. `s
 flash rewrite when the stored values are unchanged; `clear` erases the data partition for a
 provisioning reset.
 
+Enable `system-reset-button` alongside `storage-partitions` to add the `ResetAction` trait, implementing a ready-made `ResetAction` for a factory-reset button gesture; see
+[`src/system/HOW_TO.md`](../system/HOW_TO.md).
+
 ## Typed KV and record tables
 
 Enable `storage-records` for two lightweight alternatives to SQLite:
@@ -148,6 +151,10 @@ Each partition has a fixed number of entries: `KvStore::capacity()` and `RecordT
 report it. Updates and deletes consume another slot, so handle `KvError::Full` or
 `RecordError::Full` by compacting application state into a replacement partition or by calling
 `clear` only when dropping all stored data is acceptable.
+
+Enable `system-reset-button` alongside `storage-records` to wrap a store in
+`KvStoreResetAction`/`RecordTableResetAction`/`SnapshotStoreResetAction`, ready-made `ResetAction`s
+for a factory-reset button gesture; see [`src/system/HOW_TO.md`](../system/HOW_TO.md).
 
 ## Rollback snapshots
 
