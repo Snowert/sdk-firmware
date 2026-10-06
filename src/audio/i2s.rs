@@ -105,7 +105,7 @@ pub struct PcmPlaybackReport {
 }
 
 /// Streams any compatible PCM source through one continuous asynchronous I2S
-/// DMA transfer.
+/// DMA transfer, discarding the TX handle after playback completes.
 ///
 /// Configure I2S to match the source's sample rate, channel count, and PCM
 /// format before calling this function. `pcm_frame` must hold at least one
@@ -114,13 +114,48 @@ pub struct PcmPlaybackReport {
 /// because `tx` is consumed, it is not returned for resumption.
 pub async fn play_pcm_source<'d, S, P, R>(
 	tx: I2sTx<'d, Async>,
+	source: S,
+	mode: PlaybackMode,
+	volume: &mut Volume,
+	pcm_frame: &mut [u8],
+	poll_volume: P,
+	report_stats: R,
+) -> Result<PcmPlaybackReport, PcmStreamError<S::Error>>
+where
+	S: PcmSource,
+	P: FnMut(&mut Volume),
+	R: FnMut(DecodeStats),
+{
+	play_pcm_source_reusable(
+		tx,
+		source,
+		mode,
+		volume,
+		pcm_frame,
+		poll_volume,
+		report_stats,
+	)
+	.await
+	.map(|(report, _tx)| report)
+}
+
+/// Streams a PCM source and returns the TX handle after a clean end of stream.
+///
+/// Use this for cooperative stop/restart: have the source return
+/// `PcmFrame::End` after a stop request, await this function, then pass the
+/// returned TX handle to the next playback. Do not cancel/drop this future to
+/// stop playback; a dropped future cannot return peripheral ownership. The
+/// queued DMA audio must drain before the handle is returned. Errors still
+/// consume the handle and may require the caller to reinitialize I2S.
+pub async fn play_pcm_source_reusable<'d, S, P, R>(
+	tx: I2sTx<'d, Async>,
 	mut source: S,
 	mode: PlaybackMode,
 	volume: &mut Volume,
 	pcm_frame: &mut [u8],
 	mut poll_volume: P,
 	mut report_stats: R,
-) -> Result<PcmPlaybackReport, PcmStreamError<S::Error>>
+) -> Result<(PcmPlaybackReport, I2sTx<'d, Async>), PcmStreamError<S::Error>>
 where
 	S: PcmSource,
 	P: FnMut(&mut Volume),
@@ -162,17 +197,20 @@ where
 		if transfer.available_bytes() < PCM_FRAME_BYTES * 2 {
 			if transfer.wait_for_available_async().await.is_err() {
 				if mode == PlaybackMode::Once && transfer.is_done() {
-					let (result, _tx, _stream) = transfer.wait();
+					let (result, tx, _stream) = transfer.wait();
 					if result.is_err() {
 						return Err(PcmStreamError::Dma {
 							decode_stats: source.decode_stats(),
 						});
 					}
 					return match source_frame(&mut source, pcm_frame, volume.gain())? {
-						None => Ok(PcmPlaybackReport {
-							frames_queued,
-							decode_stats: source.decode_stats(),
-						}),
+						None => Ok((
+							PcmPlaybackReport {
+								frames_queued,
+								decode_stats: source.decode_stats(),
+							},
+							tx,
+						)),
 						Some(_) => Err(PcmStreamError::DmaUnderrun {
 							decode_stats: source.decode_stats(),
 						}),
@@ -187,16 +225,19 @@ where
 		}
 
 		let Some(len) = source_frame(&mut source, pcm_frame, volume.gain())? else {
-			let (result, _tx, _stream) = transfer.wait_async().await;
+			let (result, tx, _stream) = transfer.wait_async().await;
 			if result.is_err() {
 				return Err(PcmStreamError::Dma {
 					decode_stats: source.decode_stats(),
 				});
 			}
-			return Ok(PcmPlaybackReport {
-				frames_queued,
-				decode_stats: source.decode_stats(),
-			});
+			return Ok((
+				PcmPlaybackReport {
+					frames_queued,
+					decode_stats: source.decode_stats(),
+				},
+				tx,
+			));
 		};
 		if transfer.push(&pcm_frame[..len]) != len {
 			let _ = transfer.stop();

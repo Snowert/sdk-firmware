@@ -8,3 +8,7 @@ pub mod http;
 #[cfg(feature = "net-dhcp")]
 /// Configurable bounded DHCP responder for static IPv4 networks.
 pub mod dhcp;
+
+#[cfg(feature = "net-ntp")]
+/// Bounded NTPv4 client and packet codec.
+pub mod ntp;

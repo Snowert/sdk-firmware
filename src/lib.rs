@@ -37,7 +37,7 @@ pub mod media;
 #[cfg(feature = "wifi-ap")]
 pub mod wifi;
 
-#[cfg(feature = "net-http")]
+#[cfg(any(feature = "net-http", feature = "net-dhcp", feature = "net-ntp"))]
 pub mod net;
 
 #[cfg(feature = "storage-partitions")]

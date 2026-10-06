@@ -17,6 +17,7 @@ use super::dns::DnsConfig;
 
 /// Access point parameters. `ssid`/`password` must fit in esp-radio's bounded
 /// strings (32 and 64 bytes respectively).
+#[derive(Clone, Copy)]
 pub struct ApConfig<'a> {
 	/// Network name broadcast by the access point.
 	pub ssid: &'a str,

@@ -55,6 +55,34 @@ pub enum ResponseError {
 	Flush,
 }
 
+/// A validated, borrowed HTTP/1.x request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParsedRequest<'a> {
+	/// Request method, such as `GET` or `POST`.
+	pub method: &'a str,
+	/// Complete origin-form request target, including an optional query.
+	pub target: &'a str,
+	/// Request path without the query string.
+	pub path: &'a str,
+	/// Query string without the leading `?`, if present.
+	pub query: Option<&'a str>,
+	/// Protocol version (`HTTP/1.0` or `HTTP/1.1`).
+	pub version: &'a str,
+	/// Header block without the request line or terminating CRLF pair.
+	pub headers: &'a str,
+	/// Body limited to the declared `Content-Length`.
+	pub body: &'a [u8],
+}
+
+/// Failure while validating an HTTP request already present in memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseRequestError {
+	/// The request line or header block is malformed or unsupported.
+	Invalid,
+	/// The supplied byte slice does not contain the complete declared body.
+	Incomplete,
+}
+
 /// Reads into `buffer` until the headers and the declared body
 /// (`Content-Length`) are complete, rejecting overflow, malformed UTF-8, and
 /// inactivity beyond `idle_timeout`. Returns the number of valid bytes in
@@ -79,24 +107,18 @@ pub async fn read_request(
 		}
 		length += bytes_read;
 
-		// Header parsing starts only once enough bytes form valid UTF-8. Once
-		// the delimiter is present, Content-Length determines the exact
-		// request completion boundary.
+		// Parse only the ASCII header block; the body may contain arbitrary
+		// bytes. Content-Length determines the request completion boundary.
 		if body_end.is_none() {
-			let headers = match core::str::from_utf8(&buffer[..length]) {
-				Ok(headers) => headers,
-				Err(_) => return Err(RequestError::Invalid),
-			};
-			if let Some(separator) = headers.find("\r\n\r\n") {
-				let content_length = headers
-					.lines()
-					.filter_map(|line| line.split_once(':'))
-					.find_map(|(name, value)| {
-						name.eq_ignore_ascii_case("Content-Length")
-							.then(|| value.trim().parse::<usize>().ok())
-							.flatten()
-					})
-					.unwrap_or(0);
+			if let Some(separator) = find_header_end(&buffer[..length]) {
+				let header_text = match core::str::from_utf8(&buffer[..separator]) {
+					Ok(headers) if headers.is_ascii() => headers,
+					_ => return Err(RequestError::Invalid),
+				};
+				let content_length = match parse_content_length(header_text) {
+					Ok(content_length) => content_length.unwrap_or(0),
+					Err(()) => return Err(RequestError::Invalid),
+				};
 				if separator + 4 + content_length > buffer.len() {
 					return Err(RequestError::TooLarge);
 				}
@@ -105,11 +127,70 @@ pub async fn read_request(
 		}
 
 		if body_end.is_some_and(|end| length >= end) {
-			return Ok(length);
+			return Ok(body_end.expect("body end was checked"));
 		}
 	}
 
 	Err(RequestError::TooLarge)
+}
+
+/// Parses and validates a complete HTTP/1.0 or HTTP/1.1 request.
+///
+/// Only origin-form targets (`/path?query`) and `Content-Length` bodies are
+/// supported. Duplicate content lengths and transfer encodings are rejected.
+pub fn parse_request(request: &[u8]) -> Result<ParsedRequest<'_>, ParseRequestError> {
+	let separator = find_header_end(request).ok_or(ParseRequestError::Incomplete)?;
+	let headers =
+		core::str::from_utf8(&request[..separator]).map_err(|_| ParseRequestError::Invalid)?;
+	if !headers.is_ascii() {
+		return Err(ParseRequestError::Invalid);
+	}
+	let request_line_end = headers.find("\r\n").unwrap_or(headers.len());
+	let request_line = &headers[..request_line_end];
+	let mut parts = request_line.split(' ');
+	let method = parts.next().ok_or(ParseRequestError::Invalid)?;
+	let target = parts.next().ok_or(ParseRequestError::Invalid)?;
+	let version = parts.next().ok_or(ParseRequestError::Invalid)?;
+	if method.is_empty()
+		|| !method.bytes().all(is_token_byte)
+		|| target.is_empty()
+		|| !target.starts_with('/')
+		|| target.contains('#')
+		|| parts.next().is_some()
+		|| !matches!(version, "HTTP/1.0" | "HTTP/1.1")
+	{
+		return Err(ParseRequestError::Invalid);
+	}
+	let (path, query) = match target.split_once('?') {
+		Some((path, query)) => (path, Some(query)),
+		None => (target, None),
+	};
+	if path.is_empty() {
+		return Err(ParseRequestError::Invalid);
+	}
+	let header_fields = if request_line_end == headers.len() {
+		""
+	} else {
+		&headers[request_line_end + 2..]
+	};
+	let content_length = parse_content_length(headers).map_err(|()| ParseRequestError::Invalid)?;
+	let body_start = separator + 4;
+	let body_length = content_length.unwrap_or(0);
+	let body_end = body_start
+		.checked_add(body_length)
+		.ok_or(ParseRequestError::Invalid)?;
+	if request.len() < body_end {
+		return Err(ParseRequestError::Incomplete);
+	}
+	Ok(ParsedRequest {
+		method,
+		target,
+		path,
+		query,
+		version,
+		headers: header_fields,
+		body: &request[body_start..body_end],
+	})
 }
 
 /// Writes a complete HTTP response (`header` + computed `Content-Length` +
@@ -129,12 +210,8 @@ pub async fn send_response(
 
 /// Returns whether `request` starts with the given HTTP method and path.
 pub fn matches_request(request: &str, method: &str, path: &str) -> bool {
-	let prefix = request.strip_prefix(method).and_then(|request| {
-		request
-			.strip_prefix(' ')
-			.and_then(|request| request.strip_prefix(path))
-	});
-	prefix.is_some_and(|remainder| remainder.starts_with(' '))
+	parse_request(request.as_bytes())
+		.is_ok_and(|parsed| parsed.method == method && parsed.path == path)
 }
 
 /// Decodes one `application/x-www-form-urlencoded` field into a fixed-capacity
@@ -144,16 +221,35 @@ pub fn form_value<const N: usize>(
 	key: &str,
 	output: &mut heapless::String<N>,
 ) -> bool {
-	let Ok(request) = core::str::from_utf8(request) else {
+	let Ok(parsed) = parse_request(request) else {
 		return false;
 	};
-	let Some(body_start) = request.find("\r\n\r\n") else {
+	let Some(content_type) = header_value(parsed.headers, "Content-Type") else {
 		return false;
 	};
-	let Some((_, value)) = request[body_start + 4..]
-		.split('&')
-		.find_map(|field| field.split_once('=').filter(|(name, _)| *name == key))
-	else {
+	if !content_type.split(';').next().is_some_and(|value| {
+		value
+			.trim()
+			.eq_ignore_ascii_case("application/x-www-form-urlencoded")
+	}) {
+		return false;
+	}
+	let Ok(body) = core::str::from_utf8(parsed.body) else {
+		return false;
+	};
+	let mut found_value = None;
+	for field in body.split('&') {
+		let Some((encoded_key, encoded_value)) = field.split_once('=') else {
+			return false;
+		};
+		if decoded_eq(encoded_key, key) {
+			if found_value.is_some() {
+				return false;
+			}
+			found_value = Some(encoded_value);
+		}
+	}
+	let Some(value) = found_value else {
 		return false;
 	};
 
@@ -181,6 +277,80 @@ pub fn form_value<const N: usize>(
 		index += 1;
 	}
 	!output.is_empty()
+}
+
+fn find_header_end(bytes: &[u8]) -> Option<usize> {
+	bytes.windows(4).position(|window| window == b"\r\n\r\n")
+}
+
+fn parse_content_length(headers: &str) -> Result<Option<usize>, ()> {
+	let mut content_length = None;
+	for line in headers.lines().skip(1) {
+		let Some((name, value)) = line.split_once(':') else {
+			return Err(());
+		};
+		if name.is_empty() || !name.bytes().all(is_token_byte) {
+			return Err(());
+		}
+		if name.eq_ignore_ascii_case("Transfer-Encoding") {
+			return Err(());
+		}
+		if name.eq_ignore_ascii_case("Content-Length") {
+			if content_length.is_some() {
+				return Err(());
+			}
+			content_length = Some(value.trim().parse::<usize>().map_err(|_| ())?);
+		}
+	}
+	Ok(content_length)
+}
+
+fn header_value<'a>(headers: &'a str, wanted: &str) -> Option<&'a str> {
+	let mut value = None;
+	for line in headers.lines() {
+		let (name, candidate) = line.split_once(':')?;
+		if name.eq_ignore_ascii_case(wanted) {
+			if value.is_some() {
+				return None;
+			}
+			value = Some(candidate.trim());
+		}
+	}
+	value
+}
+
+fn decoded_eq(encoded: &str, expected: &str) -> bool {
+	let encoded = encoded.as_bytes();
+	let expected = expected.as_bytes();
+	let mut encoded_index = 0;
+	let mut expected_index = 0;
+	while encoded_index < encoded.len() {
+		let byte = match encoded[encoded_index] {
+			b'+' => b' ',
+			b'%' if encoded_index + 2 < encoded.len() => {
+				let (Some(high), Some(low)) = (
+					hex_digit(encoded[encoded_index + 1]),
+					hex_digit(encoded[encoded_index + 2]),
+				) else {
+					return false;
+				};
+				encoded_index += 2;
+				high * 16 + low
+			}
+			b'%' => return false,
+			byte => byte,
+		};
+		if expected.get(expected_index) != Some(&byte) {
+			return false;
+		}
+		encoded_index += 1;
+		expected_index += 1;
+	}
+	expected_index == expected.len()
+}
+
+fn is_token_byte(byte: u8) -> bool {
+	byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte)
 }
 
 fn hex_digit(byte: u8) -> Option<u8> {
