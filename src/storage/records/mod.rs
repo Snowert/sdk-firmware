@@ -15,4 +15,3 @@ pub use table::{RecordCodec, RecordError, RecordTable};
 
 #[cfg(feature = "system-reset-button")]
 pub use reset::{KvStoreResetAction, RecordTableResetAction, SnapshotStoreResetAction};
-

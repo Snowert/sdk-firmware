@@ -3,10 +3,10 @@
 //! Works across any chip `esp-println`/`esp-hal` support (selected through the
 //! crate's `chip-*` features); nothing here is specific to one chip.
 
+use super::{LogLevel, is_enabled};
 use core::fmt::Arguments;
 use embassy_sync::blocking_mutex::Mutex;
 use esp_sync::RawMutex;
-use super::{LogLevel, is_enabled};
 
 // ANSI sequences are emitted around every line. They preserve readable levels
 // in serial terminals while RESET prevents a log line from changing the colors

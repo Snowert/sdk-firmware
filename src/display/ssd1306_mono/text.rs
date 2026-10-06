@@ -1,9 +1,9 @@
 //! Bufferless terminal-mode text rendering: a fixed character grid over the
 //! SSD1306's row/column addressing.
 
+use super::driver::TextDisplay;
 use embassy_sync::mutex::Mutex;
 use esp_sync::RawMutex;
-use super::driver::TextDisplay;
 
 /// Display guarded by a mutex so it can be shared between tasks/cores.
 pub type SharedTextDisplay = Mutex<RawMutex, Option<TextDisplay>>;

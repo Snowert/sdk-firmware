@@ -1,5 +1,5 @@
-use embassy_net::Ipv4Address;
 use super::{DnsConfig, server::answer};
+use embassy_net::Ipv4Address;
 
 #[test]
 fn returns_a_record_for_the_configured_hostname() {

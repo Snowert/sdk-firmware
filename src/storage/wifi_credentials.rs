@@ -1,11 +1,11 @@
 //! Versioned, CRC-checked Wi-Fi credentials stored in one project-owned data
 //! partition.
 
-use heapless::String;
 use super::partitions::{
 	DataPartition, PartitionError, WIFI_CREDENTIALS_PARTITION, open_data_partition,
 };
 use esp_bootloader_esp_idf::partitions::{FlashStorage, PARTITION_TABLE_MAX_LEN};
+use heapless::String;
 
 const MAGIC: [u8; 4] = *b"WIFI";
 const VERSION: u8 = 1;
@@ -163,7 +163,9 @@ impl crate::system::ResetAction for WifiCredentialsResetAction<'_, '_, '_> {
 	fn execute(&mut self) -> Result<(), crate::system::ResetActionError> {
 		self.store
 			.clear()
-			.map_err(|_| crate::system::ResetActionError { action: self.name() })
+			.map_err(|_| crate::system::ResetActionError {
+				action: self.name(),
+			})
 	}
 }
 

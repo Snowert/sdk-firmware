@@ -4,12 +4,12 @@
 //! "Mode contigu" from spec section 17.1: capacity is a run of same-size
 //! blocks, so the string is usable as a plain `&str`/`&[u8]` with no copy.
 
-use core::str;
 use super::arena::PsramArena;
 use super::contiguous::ContiguousBlocks;
 use super::error::PoolError;
 use super::handle::{PoolId, next_pool_id};
 use super::size_class::SizeClass;
+use core::str;
 
 /// Class strings are built from; a string's capacity is rounded up to a whole
 /// number of these.

@@ -17,10 +17,12 @@ embassy-net = { version = "0.9.1", default-features = false, features = ["medium
 embassy-time = { version = "0.5.1", optional = true }
 heapless = { version = "0.9.3", optional = true }
 ssd1306 = { version = "0.10.0", optional = true }
-embedded-graphics = { version = "0.8", optional = true }
+embedded-graphics = { version = "0.8.2", optional = true }
 embedded-hal = { version = "1.0.0", optional = true }
 tinygif = { version = "0.0.4", features = ["8k"], optional = true }
 critical-section = { version = "1.2.0", optional = true }
+nanomp3 = { version = "0.2.0", default-features = false, features = ["layer12"], optional = true }
+libm = { version = "0.2.16", default-features = false, optional = true }
 
 [dev-dependencies]
 critical-section = { version = "1.2.0", features = ["std"] }
@@ -108,12 +110,19 @@ psram-probe = ["dep:esp-hal"]
 # input; combine with `wifi-provisioning` to reset stored Wi-Fi credentials.
 system-reset-button = ["dep:esp-hal", "dep:embassy-time"]
 
+# Allocation-free MP3 decoding/PCM conversion and optional continuous I2S TX playback.
+audio-mp3 = ["dep:nanomp3"]
+audio-tone = ["dep:libm"]
+audio-i2s = ["dep:esp-hal"]
+audio-i2s-mp3 = ["audio-mp3", "audio-i2s"]
+audio-i2s-tone = ["audio-tone", "audio-i2s"]
+
 # Fixed-block allocator over an already-mapped external memory region (e.g. PSRAM). No
 # chip/vendor dependency: it only manages a raw pointer/size the firmware already mapped.
 psram-allocator = ["dep:critical-section"]
 
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-dhcp", "psram-probe", "psram-allocator", "system-reset-button"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-dhcp", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

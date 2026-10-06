@@ -1,7 +1,7 @@
 # sdk-firmware
 
 Modular, feature-gated Rust library of building blocks for Espressif `no_std` firmwares
-(logging, metrics, WS2812, SSD1306 OLED/GIF, Wi-Fi AP, HTTP, PSRAM probe/allocator). Firmwares
+(logging, metrics, WS2812, SSD1306 OLED/GIF, MP3/tone I2S audio, Wi-Fi AP, HTTP, PSRAM probe/allocator). Firmwares
 (binary crates such as `esp32-playground`) depend on this crate, pick one chip and only the
 functional features they need.
 
@@ -12,6 +12,11 @@ variant or hardware family rather than hardcoded to one chip:
 
 ```
 src/
+  audio/
+    mp3.rs              nanomp3 frame decoding, PCM conversion, and decode statistics (no hardware)
+    tone.rs             fixed-memory sine notes and melody sequences (no hardware)
+    volume.rs           bounded software volume and mute state (no hardware)
+    i2s.rs              shared ESP-HAL I2S TX stream for MP3 and tone PCM
   display/
     ssd1306_mono/         monochrome OLED driver: driver.rs (I2C), text.rs (grid text), graphics.rs (pixels)
     text/
@@ -80,8 +85,13 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                         | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region         | none                          |
 | `system-reset-button`     | Long/short/multiple-press factory-reset button, reset actions, reboot delay | any chip with a GPIO input    |
+| `audio-mp3`               | Allocation-free MP3 decoding, PCM conversion, volume state                  | none                          |
+| `audio-tone`              | Allocation-free sine notes and silence sequences                             | none                          |
+| `audio-i2s`                | Shared continuous PCM-to-I2S DMA engine (pulled by playback features)       | chip with supported I2S       |
+| `audio-i2s-mp3`           | MP3 playback over the shared continuous-DMA ESP-HAL I2S stream               | chip with supported I2S       |
+| `audio-i2s-tone`          | Tone/melody playback over the shared continuous-DMA ESP-HAL I2S stream       | chip with supported I2S       |
 | `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`           | any Espressif chip            |
-| `all`                     | Every functional feature above (still pick one `chip-*`)                    | —                             |
+| `all`                     | Every functional feature above (still pick one `chip-*`)                    | varies by feature             |
 
 ## Usage
 
@@ -111,6 +121,8 @@ configures hardware with `esp-hal` and passes the already-configured handles in.
   RISC-V chips without the `A` (atomic) extension.
 - No unbounded allocation in any hot path (HTTP, Wi-Fi, LED, logging): buffers, queues, and
   connection counts are all fixed-capacity, matching `rules.md` in `esp32-playground`.
+- Audio playback is separately feature-gated; encoded assets, I2S pins, amplifier controls, and
+  volume inputs remain owned by the consuming firmware.
 - `psram-probe` is experimental and board/revision specific; read the module docs before use.
 - Type-checking this crate standalone needs an explicit target and `-Z build-std` (it has no
   `.cargo/config.toml` of its own), e.g.:

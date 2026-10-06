@@ -130,7 +130,11 @@ impl<'d> ResetButton<'d> {
 		let continues_streak = self
 			.window_start
 			.is_some_and(|start| now - start <= self.config.multiple_press_window);
-		self.press_count = if continues_streak { self.press_count + 1 } else { 1 };
+		self.press_count = if continues_streak {
+			self.press_count + 1
+		} else {
+			1
+		};
 		self.window_start = Some(now);
 		if self.press_count >= self.config.multiple_press_count {
 			let count = self.press_count;
@@ -145,7 +149,9 @@ impl<'d> ResetButton<'d> {
 	/// holds along the way.
 	pub async fn watch(&mut self) -> ResetEvent {
 		loop {
-			if let ResetProgress::Triggered(event) = self.progress(self.config.long_press_threshold).await {
+			if let ResetProgress::Triggered(event) =
+				self.progress(self.config.long_press_threshold).await
+			{
 				return event;
 			}
 		}

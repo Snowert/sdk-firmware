@@ -8,6 +8,6 @@ pub mod reset_button;
 
 #[cfg(feature = "system-reset-button")]
 pub use reset_button::{
-	ResetAction, ResetActionError, ResetButton, ResetButtonConfig, ResetEvent, ResetProgress,
-	ResetStage, RebootConfig, execute_reset_actions, reboot_after_delay, run_reset_sequence,
+	RebootConfig, ResetAction, ResetActionError, ResetButton, ResetButtonConfig, ResetEvent,
+	ResetProgress, ResetStage, execute_reset_actions, reboot_after_delay, run_reset_sequence,
 };

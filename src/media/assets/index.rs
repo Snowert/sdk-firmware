@@ -1,7 +1,7 @@
 //! Fixed-capacity asset-pack index loading.
 
-use heapless::Vec;
 use super::{AssetError, AssetId, AssetStorage, AssetTableEntry, ImageFormat, Residency};
+use heapless::Vec;
 
 const HEADER_SIZE: usize = 8;
 const ENTRY_SIZE: usize = 16;

@@ -55,7 +55,8 @@ pub async fn run_server(stack: Stack<'static>, config: DhcpConfig) -> ! {
 }
 
 fn build_response(request: &[u8], response: &mut [u8], config: DhcpConfig) -> Option<usize> {
-	// `request[0] == 1` is BOOTREQUEST; the four bytes at 236 are the fixed DHCP magic cookie.
+	// `request[0] == 1` is BOOTREQUEST; the four bytes at 236 are the fixed DHCP
+	// magic cookie.
 	if request.len() < 240 || request[0] != 1 || request[236..240] != [99, 130, 83, 99] {
 		return None;
 	}
@@ -67,8 +68,8 @@ fn build_response(request: &[u8], response: &mut [u8], config: DhcpConfig) -> Op
 		return None;
 	}
 
-	// Deterministic per-client lease: the same MAC always maps to the same host octet, so no
-	// lease table needs to be stored or persisted.
+	// Deterministic per-client lease: the same MAC always maps to the same host
+	// octet, so no lease table needs to be stored or persisted.
 	let mac_sum = request[28..34]
 		.iter()
 		.fold(0u8, |value, octet| value.wrapping_add(*octet));
@@ -86,7 +87,8 @@ fn build_response(request: &[u8], response: &mut [u8], config: DhcpConfig) -> Op
 	response[236..240].copy_from_slice(&[99, 130, 83, 99]); // magic cookie
 
 	let mut index = 240;
-	// Option 53 = DHCP Message Type: OFFER (2) replies to DISCOVER, ACK (5) replies to REQUEST.
+	// Option 53 = DHCP Message Type: OFFER (2) replies to DISCOVER, ACK (5) replies
+	// to REQUEST.
 	add_option(
 		response,
 		&mut index,
@@ -107,7 +109,8 @@ fn build_response(request: &[u8], response: &mut [u8], config: DhcpConfig) -> Op
 	Some(index + 1)
 }
 
-/// Scans DHCP options (kind, length, value triples) for option 53 (Message Type).
+/// Scans DHCP options (kind, length, value triples) for option 53 (Message
+/// Type).
 fn message_type(options: &[u8]) -> Option<u8> {
 	let mut index = 0;
 	while index < options.len() {

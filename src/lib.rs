@@ -19,6 +19,15 @@ pub mod metrics;
 
 pub mod led;
 
+/// Feature-gated MP3 decoding, tone synthesis, volume state, and I2S playback.
+#[cfg(any(
+	feature = "audio-mp3",
+	feature = "audio-i2s-mp3",
+	feature = "audio-tone",
+	feature = "audio-i2s-tone"
+))]
+pub mod audio;
+
 #[cfg(any(feature = "display-ssd1306-mono", feature = "display-text-scroll"))]
 pub mod display;
 
