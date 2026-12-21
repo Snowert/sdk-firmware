@@ -6,6 +6,8 @@
   CLI, config file, ...) — independent of any specific LED driver. It also provides nearest-name
   lookup for caller-provided RAL Classic tables.
 - `led::ws2812`: any firmware driving one or more WS2812/NeoPixel LEDs over RMT.
+- `led::brightness`: optional, hardware-independent perceived-brightness mapping for PWM or other
+  linear outputs.
 
 ## Why
 
@@ -18,6 +20,8 @@
   `Color` — it does not reimplement or re-export color parsing itself.
 - Neither module owns a GPIO or RMT channel: `ws2812` only drives a channel the firmware already
   configured, so it works with whatever pin/channel numbering the firmware's board uses.
+- `brightness::gamma_correct` owns only the normalized curve conversion. PWM peripheral setup,
+  output polarity, electrical safety, and calibrated limits remain board/application concerns.
 
 ## How
 
@@ -26,6 +30,18 @@
    ```toml
    sdk-firmware = { path = "...", features = ["led-ws2812"] }
    ```
+
+  Enable `lighting-gamma` separately for a generic brightness curve:
+
+  ```toml
+  sdk-firmware = { path = "...", features = ["lighting-gamma"] }
+  ```
+
+  ```rust
+  use sdk_firmware::led::brightness::gamma_correct;
+
+  let duty = gamma_correct(500, 4095, 2.2)?;
+  ```
 
 2. Configure an RMT TX channel on the desired GPIO (firmware's responsibility, via `esp-hal`),
    then drive it:

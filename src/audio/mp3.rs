@@ -431,8 +431,8 @@ mod tests {
 		const FRAME_BYTES: usize = 417;
 		let mut stream = std::vec![0u8; frame_count * FRAME_BYTES];
 		for frame in stream.chunks_exact_mut(FRAME_BYTES) {
-			// MPEG-1 Layer II, 128 kbps, 44.1 kHz, mono, no CRC; zero allocations encode
-			// silence.
+			// MPEG-1 Layer II, 128 kbps, 44.1 kHz, mono, no CRC; zero
+			// allocations encode silence.
 			frame[..4].copy_from_slice(&[0xff, 0xfd, 0x80, 0xc0]);
 		}
 		stream

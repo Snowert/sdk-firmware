@@ -132,6 +132,18 @@ and retain enough stack for the decoder and caller-owned scratch buffers. The ca
 volume; the SDK does not force mute. Both callbacks execute while the DMA transfer is active, so
 keep volume polling and statistics reporting short and non-blocking.
 
+### Cooperative stop and TX reuse
+
+For playback that must stop and start repeatedly, use `play_pcm_source_reusable`. Have the owned
+source observe an application stop request and return `PcmFrame::End`, then await completion and
+pass the returned TX handle to the next source. This drains already queued DMA audio before
+returning. Do not cancel/drop the future as a stop mechanism: a canceled future cannot return the
+consumed peripheral handle. Errors also consume the handle and may require I2S reinitialization.
+
+The source must provide enough PCM to prefill two DMA chunks before it can end; a stop request made
+before that minimum is satisfied returns `SourceTooShort`. A successful cooperative stop may take
+the remaining buffered-audio duration to complete, so measure that latency on the target.
+
 `probe_format` discovers the stream metadata; `tdm_config` maps it to the standard 16-bit Philips
 configuration. The firmware still chooses the peripheral, DMA channel, and pins. `Mp3Decoder::new`
 probes again and checks that subsequent frames keep the same sample rate and channel count.

@@ -63,23 +63,28 @@ pub(super) fn answer(request: &[u8], config: DnsConfig<'_>, response: &mut [u8])
 	if !matches_hostname(&request[12..question_end - 4], config.hostname) {
 		return None;
 	}
-	if request[question_end - 4..question_end] != [0, 1, 0, 1] {
-		return None;
-	}
-
-	let response_length = question_end.checked_add(16)?;
+	let query_type = &request[question_end - 4..question_end - 2];
+	let query_class = &request[question_end - 2..question_end];
+	let has_ipv4_answer = query_type == [0, 1] && query_class == [0, 1];
+	let response_length = question_end.checked_add(if has_ipv4_answer { 16 } else { 0 })?;
 	if response_length > response.len() {
 		return None;
 	}
 	response[..question_end].copy_from_slice(&request[..question_end]);
-	response[2..4].copy_from_slice(&0x8400_u16.to_be_bytes());
-	response[6..8].copy_from_slice(&1_u16.to_be_bytes());
-	response[question_end..question_end + 2].copy_from_slice(&0xc00c_u16.to_be_bytes());
-	response[question_end + 2..question_end + 4].copy_from_slice(&1_u16.to_be_bytes());
-	response[question_end + 4..question_end + 6].copy_from_slice(&1_u16.to_be_bytes());
-	response[question_end + 6..question_end + 10].copy_from_slice(&60_u32.to_be_bytes());
-	response[question_end + 10..question_end + 12].copy_from_slice(&4_u16.to_be_bytes());
-	response[question_end + 12..response_length].copy_from_slice(&config.address.octets());
+	let recursion_desired = flags & 0x0100;
+	response[2..4].copy_from_slice(&(0x8400_u16 | recursion_desired).to_be_bytes());
+	response[4..6].copy_from_slice(&1_u16.to_be_bytes());
+	response[6..8].copy_from_slice(&u16::from(has_ipv4_answer).to_be_bytes());
+	response[8..10].copy_from_slice(&0_u16.to_be_bytes());
+	response[10..12].copy_from_slice(&0_u16.to_be_bytes());
+	if has_ipv4_answer {
+		response[question_end..question_end + 2].copy_from_slice(&0xc00c_u16.to_be_bytes());
+		response[question_end + 2..question_end + 4].copy_from_slice(&1_u16.to_be_bytes());
+		response[question_end + 4..question_end + 6].copy_from_slice(&1_u16.to_be_bytes());
+		response[question_end + 6..question_end + 10].copy_from_slice(&60_u32.to_be_bytes());
+		response[question_end + 10..question_end + 12].copy_from_slice(&4_u16.to_be_bytes());
+		response[question_end + 12..response_length].copy_from_slice(&config.address.octets());
+	}
 	Some(response_length)
 }
 

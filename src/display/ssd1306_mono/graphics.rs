@@ -1,14 +1,13 @@
 //! Buffered graphics-mode drawing: an `embedded-graphics` adapter over the
 //! panel's on/off pixels.
 
+use super::driver::GraphicsDisplay;
 use embedded_graphics::{
 	Pixel,
 	draw_target::DrawTarget,
 	geometry::{OriginDimensions, Size},
 	pixelcolor::{BinaryColor, Rgb888, RgbColor},
 };
-
-use super::driver::GraphicsDisplay;
 
 /// Adapts this monochrome panel to the RGB888 `embedded-graphics` `DrawTarget`
 /// used by generic graphics/animation code (e.g.

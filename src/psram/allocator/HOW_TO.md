@@ -3,8 +3,18 @@
 ## When to use it
 
 Any firmware that needs many independent objects living in PSRAM — large HTTP buffers, image/GIF
-frame buffers, histories, caches, lookup tables — once [`crate::psram::probe`] has confirmed plain
-PSRAM access is safe on that specific board. This covers the full staged design in
+frame buffers, histories, caches, lookup tables — only after [`crate::psram::probe`] and the
+specific allocator operations have been validated on that board. The probe is only an isolated
+IRAM check and does not qualify ordinary flash-backed/Embassy code. On the ESP32-S3 N16R8 used by
+the alarm firmware, `PsramMode::Auto`, direct single-owner `PsramArena` byte read/write, and
+`TypedPool<u32>` allocate/get/free have passed on-board after replacing bulk payload copies with
+volatile byte accesses. The firmware also writes and reads an 18,432-byte PCM asset and reads a
+full PCM frame from its audio task after RTOS startup. An 8-frame (36,864-byte) asset passes the
+pre-RTOS write/read checks but does not reliably pass the post-RTOS task check. This is an
+unresolved runtime-path constraint, not evidence that the board has only 18 KiB of PSRAM; the
+hardware maps 8 MiB, and the rest of that region is not yet qualified for application use. Keep
+metadata and synchronization state in SRAM, and increase payload sizes only after the matching
+runtime test passes. This covers the full staged design in
 `specs/psram_allocator.md` (`esp32-playground`): the base engine (section 19's Etapes 1-5) —
 a fixed size-class arena with generation-checked handles and a single global pool
 ([`PsramArena`]), a per-class cache with explicit reclamation ([`PsramArena::reclaim`]),

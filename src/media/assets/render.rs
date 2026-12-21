@@ -1,13 +1,12 @@
 //! Pure aspect-preserving fitting and packed monochrome rendering.
 
+use super::AssetError;
 use embedded_graphics::{
 	Pixel,
 	draw_target::DrawTarget,
 	geometry::{Point, Size},
 	pixelcolor::BinaryColor,
 };
-
-use super::AssetError;
 
 /// Destination rectangle for an image fitted into a canvas without distortion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

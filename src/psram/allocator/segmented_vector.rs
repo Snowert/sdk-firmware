@@ -1,11 +1,15 @@
 //! Non-contiguous, chunked typed vector from spec section 17.2.
 
-use super::arena::PsramArena;
-use super::error::PoolError;
-use super::handle::{BlockHandle, PoolId, next_pool_id};
-use super::size_class::SizeClass;
-use core::marker::PhantomData;
-use core::mem::{align_of, size_of};
+use super::{
+	arena::PsramArena,
+	error::PoolError,
+	handle::{BlockHandle, PoolId, next_pool_id},
+	size_class::SizeClass,
+};
+use core::{
+	marker::PhantomData,
+	mem::{align_of, size_of},
+};
 
 /// A growable vector split across at most `MAX_CHUNKS` independently allocated
 /// blocks.

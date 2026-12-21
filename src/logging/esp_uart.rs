@@ -12,7 +12,9 @@ use esp_sync::RawMutex;
 // in serial terminals while RESET prevents a log line from changing the colors
 // of later boot output.
 const RESET: &str = "\x1b[0m";
+#[cfg(feature = "trace-logs")]
 const TRACE: &str = "\x1b[90m";
+#[cfg(feature = "debug-logs")]
 const DEBUG: &str = "\x1b[36m";
 const SUCCESS: &str = "\x1b[32m";
 const INFO: &str = "\x1b[34m";

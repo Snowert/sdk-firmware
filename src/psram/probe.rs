@@ -5,9 +5,10 @@
 //! feature). On at least one ESP32-S3 N16R8 board, the very first CPU
 //! load/store into mapped PSRAM has been observed to hang indefinitely (the
 //! instruction never retires), which a watchdog cannot always recover from.
-//! Only use this to *investigate* whether a given board/firmware combination
-//! can safely use PSRAM before enabling `esp_alloc::psram_allocator!` in that
-//! firmware; do not call it from a normal boot path.
+//! Only use this to *investigate* whether a minimal PSRAM transaction can
+//! complete when the access and ROM reset are isolated in IRAM. This does not
+//! qualify flash-backed callers, Embassy tasks, the global allocator, or SDK
+//! pools for normal runtime access. Do not call it from a normal boot path.
 //!
 //! The probe keeps a one-word note in RTC fast (persistent) memory across the
 //! reset it may trigger, so the firmware can report the outcome after
@@ -23,11 +24,13 @@
 //! Call [`run`] once, early, before starting Embassy/RTOS and before any other
 //! PSRAM access.
 
-use esp_hal::peripherals::{PSRAM, RTC_TIMER};
-use esp_hal::psram::{FlashFreq, Psram, PsramConfig, PsramMode, PsramSize, SpiRamFreq};
-use esp_hal::rtc_cntl::{Rtc, RwdtStage, SocResetReason};
-use esp_hal::system::reset_reason;
-use esp_hal::time::Duration;
+use esp_hal::{
+	peripherals::{PSRAM, RTC_TIMER},
+	psram::{FlashFreq, Psram, PsramConfig, PsramMode, PsramSize, SpiRamFreq},
+	rtc_cntl::{Rtc, RwdtStage, SocResetReason},
+	system::reset_reason,
+	time::Duration,
+};
 
 const ARRAY_LEN: usize = 4096;
 
@@ -107,50 +110,74 @@ pub fn run(psram: PSRAM<'static>, rtc_timer: RTC_TIMER<'static>) -> Option<Probe
 	}
 
 	if previous_probe == 0 {
-		// First boot: a minimal write/read smoke test, isolated from the full
-		// arena/sort test.
-		unsafe {
-			let ptr = start as *mut u32;
-			core::ptr::write_volatile(ptr, 0xA5A5_A5A5);
-			let read_back = core::ptr::read_volatile(ptr);
-			if read_back != 0xA5A5_A5A5 {
-				core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 5);
-				rtc.rwdt.disable();
-				esp_hal::system::software_reset();
-			}
-		}
-		unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 1) };
-		rtc.rwdt.disable();
-		esp_hal::system::software_reset();
+		// The mapped transaction and reset must not return through flash-backed
+		// code: on this board, PSRAM traffic can invalidate the flash
+		// instruction path, and the HAL reset wrapper also reads clock state
+		// from flash.
+		raw_probe_then_reset(start)
 	}
 
-	// Second boot (`previous_probe == 1`): allocate a fixed array and sort it
-	// in place.
-	unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 3) };
-
+	// Second boot (`previous_probe == 1`): sort and validate entirely from
+	// IRAM.
 	if size < ARRAY_LEN * core::mem::size_of::<u32>() {
-		unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 5) };
-		rtc.rwdt.disable();
 		return Some(ProbeOutcome::RegionTooSmall);
 	}
+	psram_sort_then_reset(start)
+}
 
-	let arena = unsafe { core::slice::from_raw_parts_mut(start as *mut u32, ARRAY_LEN) };
-	for (index, slot) in arena.iter_mut().enumerate() {
-		*slot = (ARRAY_LEN - index) as u32;
+#[esp_hal::ram]
+fn raw_probe_then_reset(start: *mut u8) -> ! {
+	unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 2) };
+	let ptr = start.cast::<u32>();
+	unsafe { core::ptr::write_volatile(ptr, 0xA5A5_A5A5) };
+	let read_back = unsafe { core::ptr::read_volatile(ptr) };
+	unsafe {
+		core::ptr::write_volatile(
+			&raw mut RAW_PROBE_STATE,
+			if read_back == 0xA5A5_A5A5 { 1 } else { 5 },
+		)
+	};
+	esp_hal::rom::software_reset()
+}
+
+#[esp_hal::ram]
+fn psram_sort_then_reset(start: *mut u8) -> ! {
+	unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 3) };
+	let data = start.cast::<u32>();
+	let mut index = 0;
+	while index < ARRAY_LEN {
+		unsafe { core::ptr::write_volatile(data.add(index), (ARRAY_LEN - index) as u32) };
+		index += 1;
 	}
 
-	// Deliberately simple bubble sort: the point is exercising repeated PSRAM
-	// reads/writes, not algorithmic efficiency.
-	for i in 0..arena.len() {
-		for j in 0..arena.len() - 1 - i {
-			if arena[j] > arena[j + 1] {
-				arena.swap(j, j + 1);
+	let mut end = ARRAY_LEN;
+	while end > 1 {
+		let mut index = 0;
+		while index + 1 < end {
+			let left = unsafe { core::ptr::read_volatile(data.add(index)) };
+			let right = unsafe { core::ptr::read_volatile(data.add(index + 1)) };
+			if left > right {
+				unsafe {
+					core::ptr::write_volatile(data.add(index), right);
+					core::ptr::write_volatile(data.add(index + 1), left);
+				}
 			}
+			index += 1;
 		}
+		end -= 1;
 	}
 
-	let sorted = arena.windows(2).all(|pair| pair[0] <= pair[1]);
+	let mut sorted = true;
+	let mut index = 1;
+	while index < ARRAY_LEN {
+		let previous = unsafe { core::ptr::read_volatile(data.add(index - 1)) };
+		let current = unsafe { core::ptr::read_volatile(data.add(index)) };
+		if previous > current {
+			sorted = false;
+			break;
+		}
+		index += 1;
+	}
 	unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, if sorted { 4 } else { 5 }) };
-	rtc.rwdt.disable();
-	esp_hal::system::software_reset();
+	esp_hal::rom::software_reset()
 }

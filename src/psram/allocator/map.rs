@@ -5,9 +5,11 @@
 //! use [`MapPool::insert_growing`] when the firmware has a larger SRAM bucket
 //! table ready.
 
-use super::arena::PsramArena;
-use super::error::PoolError;
-use super::typed::{TypedHandle, TypedPool};
+use super::{
+	arena::PsramArena,
+	error::PoolError,
+	typed::{TypedHandle, TypedPool},
+};
 use core::hash::{Hash, Hasher};
 
 /// One bucket slot: empty, a tombstone left by [`MapPool::remove`], or

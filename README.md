@@ -1,7 +1,8 @@
 # sdk-firmware
 
 Modular, feature-gated Rust library of building blocks for Espressif `no_std` firmwares
-(logging, metrics, WS2812, SSD1306 OLED/GIF, MP3/tone I2S audio, Wi-Fi AP, HTTP, PSRAM probe/allocator). Firmwares
+(logging, metrics, WS2812, SSD1306 OLED/GIF, MP3/tone I2S audio, Wi-Fi AP/station provisioning,
+HTTP, NTP, gamma brightness, PSRAM probe/allocator). Firmwares
 (binary crates such as `esp32-playground`) depend on this crate, pick one chip and only the
 functional features they need.
 
@@ -30,7 +31,8 @@ src/
   metrics/                Counter/Gauge/formatting (generic) + heap.rs, cpu_xtensa.rs (hardware-specific)
   net/
     dhcp.rs             configurable bounded DHCP responder for static IPv4 networks
-    http.rs             HTTP/1.1 helpers over embassy-net (no chip/vendor dependency at all)
+    http/               HTTP/1.1 parser, helpers, and sequential bounded server
+    ntp.rs              NTPv4 client over a caller-owned UDP socket
   logging/                level model (generic) + esp_uart.rs backend (any Espressif chip)
   psram/
     allocator/        fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
@@ -39,7 +41,7 @@ src/
   system/
     reset_button.rs  interrupt-driven factory-reset button gestures, reset-action registry, reboot delay
   wifi/
-    access-point.rs    esp-radio access point bring-up (any chip esp-radio supports)
+    access_point/      AP and AP+station bring-up and serialized provisioning manager
 ```
 
 Nothing in this crate configures a build target, linker script, or `cargo:rustc-cfg`: that is a
@@ -76,12 +78,17 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`               | none                          |
 | `media-assets`            | Asset packs in data flash, bounded index, fitting, and `RawMono` rendering  | any supported Espressif chip  |
 | `wifi-ap`                 | Wi-Fi AP bring-up + static `embassy-net` IPv4 stack                         | any chip `esp-radio` supports |
+| `wifi-ap-sta`             | AP + DHCPv4 station stacks                                                  | any chip `esp-radio` supports |
+| `wifi-provisioning-manager` | Serialized scan/connect/reset manager with persistent credentials          | any chip `esp-radio` supports |
 | `wifi-ap-dns`             | Local DNS hostname responder for an access point                            | any chip `esp-radio` supports |
 | `storage-partitions`      | Named ESP-IDF data partition access + development CSV template              | any supported Espressif chip  |
 | `wifi-provisioning`       | Persistent, validated Wi-Fi credentials in `wifi_cred`                      | any supported Espressif chip  |
 | `storage-records`         | Bounded typed KV, record tables, and rollback snapshots                     | any supported Espressif chip  |
 | `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                  | none                          |
+| `net-http-server`         | Fixed-memory sequential HTTP server and async request-handler contract      | any `embassy-net` driver      |
 | `net-dhcp`                | Configurable bounded DHCP responder for static IPv4 access points           | none                          |
+| `net-ntp`                 | NTPv4 request/response client with source, mode, and era validation          | any `embassy-net` driver      |
+| `lighting-gamma`          | Hardware-independent normalized brightness-to-duty mapping                 | none                          |
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                         | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region         | none                          |
 | `system-reset-button`     | Long/short/multiple-press factory-reset button, reset actions, reboot delay | any chip with a GPIO input    |
@@ -92,6 +99,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `audio-i2s-tone`          | Tone/melody playback over the shared continuous-DMA ESP-HAL I2S stream       | chip with supported I2S       |
 | `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`           | any Espressif chip            |
 | `all`                     | Every functional feature above (still pick one `chip-*`)                    | varies by feature             |
+| `vscode`                  | Dev/IDE-only feature (`all` + `chip-esp32s3`) for rust-analyzer and linting | dev/IDE only (esp32s3)        |
 
 ## Usage
 
@@ -120,7 +128,8 @@ configures hardware with `esp-hal` and passes the already-configured handles in.
 - `no_std`. `metrics::{Counter, Gauge}` use `portable-atomic` so they also work on single-core
   RISC-V chips without the `A` (atomic) extension.
 - No unbounded allocation in any hot path (HTTP, Wi-Fi, LED, logging): buffers, queues, and
-  connection counts are all fixed-capacity, matching `rules.md` in `esp32-playground`.
+  connection counts are fixed-capacity. `net-http-server` serves one connection at a time; size
+  its request, response, and TCP buffers for the application task's memory budget.
 - Audio playback is separately feature-gated; encoded assets, I2S pins, amplifier controls, and
   volume inputs remain owned by the consuming firmware.
 - `psram-probe` is experimental and board/revision specific; read the module docs before use.

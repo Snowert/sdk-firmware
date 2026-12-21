@@ -6,17 +6,17 @@
 //! protocols are the firmware's responsibility (see [`crate::net::http`] for a
 //! bounded HTTP helper).
 
+#[cfg(feature = "wifi-ap-dns")]
+use super::dns::DnsConfig;
 use embassy_net::{Ipv4Address, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
 use esp_radio::wifi::{
 	AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface, WifiController,
 	ap::AccessPointConfig,
 };
 
-#[cfg(feature = "wifi-ap-dns")]
-use super::dns::DnsConfig;
-
 /// Access point parameters. `ssid`/`password` must fit in esp-radio's bounded
 /// strings (32 and 64 bytes respectively).
+#[derive(Clone, Copy)]
 pub struct ApConfig<'a> {
 	/// Network name broadcast by the access point.
 	pub ssid: &'a str,
@@ -56,6 +56,8 @@ impl<'a> ApConfig<'a> {
 pub enum ApError {
 	/// `ssid` or `password` did not fit the driver's bounded string capacity.
 	InvalidCredentials,
+	/// Station DHCP hostname did not fit its bounded string capacity.
+	InvalidHostname,
 	/// The Wi-Fi controller could not be created with the given configuration.
 	ControllerInit,
 }

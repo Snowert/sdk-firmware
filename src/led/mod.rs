@@ -8,5 +8,9 @@
 /// RGB color representation and conversions.
 pub mod color;
 
+#[cfg(feature = "lighting-gamma")]
+/// Hardware-independent brightness curve helpers.
+pub mod brightness;
+
 #[cfg(feature = "led-ws2812")]
 pub mod ws2812;

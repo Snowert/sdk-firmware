@@ -26,13 +26,28 @@
 //! supplied in SRAM by the firmware; entries themselves remain in their
 //! existing PSRAM blocks.
 
-use super::contiguous::ContiguousBlocks;
-use super::error::PoolError;
-use super::handle::BlockHandle;
-use super::handle::PoolId;
-use super::size_class::SizeClass;
+use super::{
+	contiguous::ContiguousBlocks,
+	error::PoolError,
+	handle::{BlockHandle, PoolId},
+	size_class::SizeClass,
+};
 
 pub(super) const CLASS_COUNT: usize = SizeClass::ALL.len();
+
+#[inline(always)]
+fn copy_to_payload(destination: *mut u8, source: &[u8]) {
+	for (offset, byte) in source.iter().copied().enumerate() {
+		unsafe { core::ptr::write_volatile(destination.add(offset), byte) };
+	}
+}
+
+#[inline(always)]
+fn copy_from_payload(source: *const u8, destination: &mut [u8]) {
+	for (offset, byte) in destination.iter_mut().enumerate() {
+		*byte = unsafe { core::ptr::read_volatile(source.add(offset)) };
+	}
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BlockState {
@@ -50,8 +65,8 @@ pub struct BlockMeta {
 	state: BlockState,
 	generation: u32,
 	owner: PoolId,
-	// Links this block into whichever list its current `state` belongs to (the free list or the
-	// cached list); unused while `InUse`.
+	// Links this block into whichever list its current `state` belongs to (the
+	// free list or the cached list); unused while `InUse`.
 	next: Option<u32>,
 }
 
@@ -387,7 +402,7 @@ impl<'a> PsramArena<'a> {
 		let payload = self.payload_ptr_checked(handle, offset, data.len())?;
 		// SAFETY: `payload_ptr_checked` validated the handle and bounds-checked
 		// `offset + data.len()` against this block's payload.
-		unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), payload.add(offset), data.len()) };
+		copy_to_payload(unsafe { payload.add(offset) }, data);
 		Ok(())
 	}
 
@@ -400,9 +415,7 @@ impl<'a> PsramArena<'a> {
 	) -> Result<(), PoolError> {
 		let payload = self.payload_ptr_checked(handle, offset, output.len())?;
 		// SAFETY: same as `write`, in the opposite direction.
-		unsafe {
-			core::ptr::copy_nonoverlapping(payload.add(offset), output.as_mut_ptr(), output.len())
-		};
+		copy_from_payload(unsafe { payload.add(offset) }, output);
 		Ok(())
 	}
 
@@ -605,7 +618,7 @@ impl<'a> PsramArena<'a> {
 		// SAFETY: `contiguous_payload_ptr_checked` confirmed the run is still
 		// allocated and bounds-checked `offset + data.len()` against its
 		// total length.
-		unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), payload.add(offset), data.len()) };
+		copy_to_payload(unsafe { payload.add(offset) }, data);
 		Ok(())
 	}
 
@@ -618,9 +631,7 @@ impl<'a> PsramArena<'a> {
 	) -> Result<(), PoolError> {
 		let payload = self.contiguous_payload_ptr_checked(run, offset, output.len())?;
 		// SAFETY: same as `write_contiguous`, in the opposite direction.
-		unsafe {
-			core::ptr::copy_nonoverlapping(payload.add(offset), output.as_mut_ptr(), output.len())
-		};
+		copy_from_payload(unsafe { payload.add(offset) }, output);
 		Ok(())
 	}
 
