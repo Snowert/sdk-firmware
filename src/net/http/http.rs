@@ -46,6 +46,46 @@ pub enum RequestError {
 	TooLarge,
 }
 
+/// `200 OK` with gzip-encoded `text/html`.
+pub const HEADER_OK_HTML_GZIP: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Encoding: gzip\r\nVary: Accept-Encoding\r\nCache-Control: no-cache\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with a `text/css` content type.
+pub const HEADER_OK_CSS: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with gzip-encoded `text/css`.
+pub const HEADER_OK_CSS_GZIP: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/css; charset=utf-8\r\nContent-Encoding: gzip\r\nVary: Accept-Encoding\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with a `text/javascript` content type.
+pub const HEADER_OK_JS: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with gzip-encoded `text/javascript`.
+pub const HEADER_OK_JS_GZIP: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/javascript; charset=utf-8\r\nContent-Encoding: gzip\r\nVary: Accept-Encoding\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with an `application/json` content type.
+pub const HEADER_OK_JSON: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with gzip-encoded `application/json`.
+pub const HEADER_OK_JSON_GZIP: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Encoding: gzip\r\nVary: Accept-Encoding\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with an `image/svg+xml` content type.
+pub const HEADER_OK_SVG: &[u8] =
+	b"HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with gzip-encoded `image/svg+xml`.
+pub const HEADER_OK_SVG_GZIP: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nContent-Encoding: gzip\r\nVary: Accept-Encoding\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with gzip-encoded `text/plain`.
+pub const HEADER_OK_TEXT_GZIP: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Encoding: gzip\r\nVary: Accept-Encoding\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with an `application/octet-stream` content type.
+pub const HEADER_OK_OCTET_STREAM: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nConnection: close\r\nContent-Length: ";
+/// `200 OK` with gzip-encoded `application/octet-stream`.
+pub const HEADER_OK_OCTET_STREAM_GZIP: &[u8] =
+    b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Encoding: gzip\r\nVary: Accept-Encoding\r\nConnection: close\r\nContent-Length: ";
+/// `503 Service Unavailable`.
+pub const HEADER_SERVICE_UNAVAILABLE: &[u8] =
+    b"HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\nContent-Length: ";
+
 /// Failures while writing a response.
 #[derive(Debug)]
 pub enum ResponseError {
@@ -53,6 +93,17 @@ pub enum ResponseError {
 	Write,
 	/// The socket returned an error while flushing.
 	Flush,
+}
+
+/// Failures while streaming a response body from an external reader.
+#[derive(Debug)]
+pub enum StreamResponseError<E> {
+	/// Reading the next chunk from the backing source failed.
+	Source(E),
+	/// Writing or flushing the TCP socket failed.
+	Transport(ResponseError),
+	/// A non-empty body was requested with a zero-length chunk buffer.
+	EmptyBuffer,
 }
 
 /// A validated, borrowed HTTP/1.x request.
@@ -208,6 +259,46 @@ pub async fn send_response(
 	write_all(socket, content_length.as_bytes()).await?;
 	write_all(socket, body).await?;
 	socket.flush().await.map_err(|_| ResponseError::Flush)
+}
+
+/// Writes an HTTP response whose body is fetched sequentially into
+/// `chunk_buffer` so large flash assets never need to reside in RAM or
+/// `.rodata`.
+pub async fn send_response_stream<E, F>(
+	socket: &mut TcpSocket<'_>,
+	header: &[u8],
+	body_len: usize,
+	chunk_buffer: &mut [u8],
+	mut read_chunk: F,
+) -> Result<(), StreamResponseError<E>>
+where
+	F: FnMut(usize, &mut [u8]) -> Result<(), E>,
+{
+	if body_len > 0 && chunk_buffer.is_empty() {
+		return Err(StreamResponseError::EmptyBuffer);
+	}
+	write_all(socket, header)
+		.await
+		.map_err(StreamResponseError::Transport)?;
+	let mut content_length = heapless::String::<16>::new();
+	let _ = write!(&mut content_length, "{body_len}\r\n\r\n");
+	write_all(socket, content_length.as_bytes())
+		.await
+		.map_err(StreamResponseError::Transport)?;
+
+	let mut offset = 0;
+	while offset < body_len {
+		let to_read = (body_len - offset).min(chunk_buffer.len());
+		read_chunk(offset, &mut chunk_buffer[..to_read]).map_err(StreamResponseError::Source)?;
+		write_all(socket, &chunk_buffer[..to_read])
+			.await
+			.map_err(StreamResponseError::Transport)?;
+		offset += to_read;
+	}
+	socket
+		.flush()
+		.await
+		.map_err(|_| StreamResponseError::Transport(ResponseError::Flush))
 }
 
 /// Returns whether `request` starts with the given HTTP method and path.

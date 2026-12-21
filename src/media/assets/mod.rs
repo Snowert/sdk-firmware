@@ -13,7 +13,7 @@ pub mod storage;
 pub use format::{AssetError, AssetId, AssetTableEntry, ImageFormat, Residency};
 pub use index::AssetIndex;
 pub use render::{FittedRect, RenderError, fit_to_canvas, render_raw_mono};
-pub use storage::{AssetStorage, FlashAssetStorage};
+pub use storage::{AssetStorage, FlashAssetStorage, ReadOnlyFlashAssetStorage};
 
 /// Declares stable asset identifiers without embedding source image bytes into
 /// the firmware.

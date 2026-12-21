@@ -108,6 +108,9 @@ net-http = ["dep:embassy-net", "dep:embassy-time", "dep:heapless"]
 # Fixed-memory, sequential HTTP/1.1 server built on `net-http`.
 net-http-server = ["net-http"]
 
+# Read-only AWBP gzipped web-asset pack reader and HTTP streaming helpers.
+net-http-assets = ["net-http-server"]
+
 # Bounded DHCP responder for static IPv4 access-point networks.
 net-dhcp = ["dep:embassy-net"]
 
@@ -143,7 +146,7 @@ board-pins = ["dep:esp-hal"]
 pins-build = []
 
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "board-pins"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "board-pins"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

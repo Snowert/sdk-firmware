@@ -183,3 +183,19 @@ let current: Option<u32> = state.load()?;
 `MAX_BYTES` is an explicit upper bound on the encoded state and must fit in one bank after its
 16-byte metadata header. The store skips a write when its encoded bytes match the current state.
 `clear` erases both banks and removes both the current and rollback state.
+
+## Read-only data partitions
+
+Mark immutable data partitions (such as packaged web UIs or media asset packs) with `readonly` in
+`partitions.csv`:
+
+```csv
+web,    data, spiffs, 0x615000, 0x80000,  readonly
+assets, data, spiffs, 0x695000, 0x96B000, readonly
+```
+
+`open_data_partition` continues to reject `readonly` partitions. Use
+`open_readonly_data_partition` to obtain a `ReadOnlyDataPartition` that exposes only `capacity()`,
+`is_read_only()`, and `read()` — no write or erase methods exist at the Rust type level. Pair it
+with `FlashWebAssetReader` (feature `net-http-assets`, default label `WEB_ASSETS_PARTITION = "web"`)
+or `ReadOnlyFlashAssetStorage` (feature `media-assets`).

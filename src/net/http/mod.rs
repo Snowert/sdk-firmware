@@ -7,5 +7,9 @@ pub use http::*;
 /// Fixed-memory, single-connection HTTP server.
 pub mod server;
 
+#[cfg(feature = "net-http-assets")]
+/// Read-only `AWBP` web asset pack reader and route lookup.
+pub mod web_assets;
+
 #[cfg(test)]
 mod tests;

@@ -3,8 +3,9 @@
 pub mod partitions;
 
 pub use partitions::{
-	DEVELOPMENT_PARTITION_TABLE_CSV, DataPartition, PartitionError, WIFI_CREDENTIALS_PARTITION,
-	development_partition_table_csv, open_data_partition,
+	DEVELOPMENT_PARTITION_TABLE_CSV, DataPartition, PartitionError, ReadOnlyDataPartition,
+	WEB_ASSETS_PARTITION, WIFI_CREDENTIALS_PARTITION, development_partition_table_csv,
+	open_data_partition, open_readonly_data_partition,
 };
 
 #[cfg(feature = "wifi-provisioning")]
@@ -28,3 +29,10 @@ pub use records::{
 };
 #[cfg(all(feature = "storage-records", feature = "system-reset-button"))]
 pub use records::{KvStoreResetAction, RecordTableResetAction, SnapshotStoreResetAction};
+
+#[cfg(feature = "net-http-assets")]
+/// Read-only flash reader adapter for `AWBP` web asset packs.
+pub mod web_assets;
+
+#[cfg(feature = "net-http-assets")]
+pub use web_assets::FlashWebAssetReader;

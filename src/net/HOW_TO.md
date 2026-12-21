@@ -105,6 +105,58 @@ Handlers can await coordinator acknowledgements, including durable configuration
 route policy, serialization, and static UI assets in the firmware. Each response closes before the
 next connection; use separate bounded services if the product needs concurrent clients.
 
+## Streaming responses & read-only web assets (AWBP)
+
+Enable `net-http-assets` alongside `storage-partitions` to serve a gzipped web UI from a
+`readonly` flash data partition (default label `web`, packed as `AWBP` v1) without embedding
+assets in `.rodata` via `include_bytes!` or holding the UI in SRAM.
+
+```toml
+sdk-firmware = { path = "...", features = ["net-http-assets", "storage-partitions"] }
+```
+
+```rust,ignore
+use sdk_firmware::{
+  net::http::{
+    HEADER_NOT_FOUND, HEADER_SERVICE_UNAVAILABLE, ParsedRequest,
+    server::{ResponseSender, ServerConfig, StreamingHandler, serve_streaming},
+    web_assets::{WebAssetError, find_web_asset},
+  },
+  storage::{FlashWebAssetReader, WEB_ASSETS_PARTITION},
+};
+
+impl StreamingHandler for Routes {
+  async fn handle<'a, 'sock>(
+    &'a mut self,
+    request: ParsedRequest<'a>,
+    response_body: &'a mut [u8],
+    sender: ResponseSender<'a, 'sock>,
+  ) where
+    'sock: 'a,
+  {
+    let Ok(mut reader) = FlashWebAssetReader::open(flash, table, WEB_ASSETS_PARTITION) else {
+      let _ = sender.send(HEADER_SERVICE_UNAVAILABLE, b"Web assets unavailable").await;
+      return;
+    };
+    match find_web_asset(&mut reader, request.path) {
+      Ok(entry) => {
+        let _ = sender.send_web_asset_entry(&mut reader, entry, response_body).await;
+      }
+      Err(WebAssetError::NotFound) => {
+        let _ = sender.send(HEADER_NOT_FOUND, b"Not found").await;
+      }
+      Err(_) => {
+        let _ = sender.send(HEADER_SERVICE_UNAVAILABLE, b"Web assets unavailable").await;
+      }
+    }
+  }
+}
+```
+
+Declare `[package.metadata.sdk]` and `[package.metadata.sdk.web]` in the firmware `Cargo.toml` to
+build, gzip, validate the `readonly` flag, and package the firmware + web pack into one `.fwpack`
+(`AFWB` v1) archive with `cargo sdk-flash pack` / `cargo sdk-flash deploy`.
+
 ## DHCP (access-point networks)
 
 Any `wifi-ap` firmware whose clients should get an IPv4 lease automatically instead of needing a

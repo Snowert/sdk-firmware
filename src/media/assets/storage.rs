@@ -1,7 +1,7 @@
 //! Direct reads from a project-owned asset data partition.
 
 use super::AssetError;
-use crate::storage::DataPartition;
+use crate::storage::{DataPartition, ReadOnlyDataPartition};
 
 /// Reads asset-pack bytes without mapping them as executable application data.
 ///
@@ -39,6 +39,38 @@ impl<'a, 'd> FlashAssetStorage<'a, 'd> {
 }
 
 impl AssetStorage for FlashAssetStorage<'_, '_> {
+	fn capacity(&self) -> usize {
+		self.partition.capacity()
+	}
+
+	fn read_into(&mut self, offset: u32, destination: &mut [u8]) -> Result<(), AssetError> {
+		self.partition.read(offset, destination).map_err(Into::into)
+	}
+}
+
+/// [`AssetStorage`] adapter over a read-only ESP-IDF data partition.
+///
+/// Construct it from a partition labelled `assets` (including partitions marked
+/// `readonly` in `partitions.csv`) opened with
+/// [`crate::storage::open_readonly_data_partition`].
+pub struct ReadOnlyFlashAssetStorage<'a, 'd> {
+	partition: ReadOnlyDataPartition<'a, 'd>,
+}
+
+impl<'a, 'd> ReadOnlyFlashAssetStorage<'a, 'd> {
+	/// Wraps the read-only asset data partition.
+	pub const fn new(partition: ReadOnlyDataPartition<'a, 'd>) -> Self {
+		Self { partition }
+	}
+
+	/// Returns the wrapped partition to let the caller reuse its flash borrow
+	/// elsewhere.
+	pub fn into_partition(self) -> ReadOnlyDataPartition<'a, 'd> {
+		self.partition
+	}
+}
+
+impl AssetStorage for ReadOnlyFlashAssetStorage<'_, '_> {
 	fn capacity(&self) -> usize {
 		self.partition.capacity()
 	}

@@ -86,6 +86,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `storage-records`         | Bounded typed KV, record tables, and rollback snapshots                     | any supported Espressif chip  |
 | `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                  | none                          |
 | `net-http-server`         | Fixed-memory sequential HTTP server and async request-handler contract      | any `embassy-net` driver      |
+| `net-http-assets`         | Read-only `AWBP` gzipped web-asset pack reader and HTTP streaming helpers   | any `embassy-net` driver      |
 | `net-dhcp`                | Configurable bounded DHCP responder for static IPv4 access points           | none                          |
 | `net-ntp`                 | NTPv4 request/response client with source, mode, and era validation          | any `embassy-net` driver      |
 | `lighting-gamma`          | Hardware-independent normalized brightness-to-duty mapping                 | none                          |
