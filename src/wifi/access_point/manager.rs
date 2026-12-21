@@ -1,5 +1,7 @@
 //! Serialized AP/station provisioning operations.
 
+use super::{ApStationConfig, ApStationInterfaces};
+use crate::storage::{CredentialError, CredentialStore, WifiCredentials};
 use embassy_net::{Ipv4Address, Runner, Stack};
 use embassy_time::{Duration, TimeoutError, with_timeout};
 use esp_radio::wifi::{
@@ -7,10 +9,6 @@ use esp_radio::wifi::{
 	scan::ScanConfig, sta::StationConfig,
 };
 use heapless::{String, Vec};
-
-use crate::storage::{CredentialError, CredentialStore, WifiCredentials};
-
-use super::{ApStationConfig, ApStationInterfaces};
 
 /// Maximum number of networks retained by a scan.
 pub const MAX_SCAN_RESULTS: usize = 16;
@@ -210,8 +208,8 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 
 	/// Connects using credentials durably stored by the caller.
 	///
-	/// This method supports firmware architectures where one task owns the flash
-	/// device and serializes access to both application state and Wi-Fi
+	/// This method supports firmware architectures where one task owns the
+	/// flash device and serializes access to both application state and Wi-Fi
 	/// credentials. The caller must commit `credentials` before calling this
 	/// method; the manager validates them again but does not save them itself.
 	pub async fn connect_after_persist(

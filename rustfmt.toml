@@ -1,5 +1,7 @@
 hard_tabs = true
 reorder_imports = true
+group_imports = "One"
+imports_granularity = "Crate" 
 reorder_modules = true
 wrap_comments = true
 comment_width = 80

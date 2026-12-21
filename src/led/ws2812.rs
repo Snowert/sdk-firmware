@@ -5,13 +5,12 @@
 //! RMT channel and GPIO are configured by the firmware; this module only drives
 //! an already-configured channel.
 
+use super::color::Color;
 use esp_hal::{
 	Blocking,
 	gpio::Level,
 	rmt::{Channel, PulseCode, Tx},
 };
-
-use super::color::Color;
 
 // Durations for RMT at an 80 MHz source clock. A WS2812 bit is one high pulse
 // and one low pulse; logical one keeps the line high longer than logical zero.

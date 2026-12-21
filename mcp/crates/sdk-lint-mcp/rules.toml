@@ -1,0 +1,127 @@
+# Dynamic lint rules for sdk-firmware and consuming firmware projects.
+# Edit this file on the fly: sdk-lint-mcp reloads it automatically via mtime.
+# Inline suppression in Rust code: // lint:allow(<rule-id>)
+
+[[rules]]
+id = "no-clone"
+severity = "warning"
+kind = "method_call"
+method = "clone"
+# Allow .clone() on Arc-like receivers (Arc::clone(&x) is also naturally allowed).
+allow_receivers = ["arc"]
+message = "avoid .clone(); prefer borrowing (.to_owned)"
+
+[[rules]]
+id = "no-core-atomic"
+severity = "error"
+kind = "path_use"
+paths = ["core::sync::atomic", "std::sync::atomic"]
+message = "use portable_atomic instead of core::sync::atomic for RISC-V targets without A extension"
+
+[[rules]]
+id = "no-esp-in-host-modules"
+severity = "error"
+kind = "path_use"
+paths = ["esp_hal", "esp_radio", "esp_alloc", "esp_println", "esp_bootloader_esp_idf"]
+target_scope = "sdk"
+include_paths = [
+	"src/led/color/",
+	"src/led/brightness.rs",
+	"src/display/text/scroll/",
+	"src/media/gif.rs",
+	"src/net/http/",
+	"src/net/dhcp.rs",
+	"src/psram/allocator/",
+	"src/audio/mp3.rs",
+	"src/audio/tone.rs",
+	"src/audio/volume.rs",
+	"src/logging/level/",
+	"src/metrics/primitives/",
+]
+message = "hardware-agnostic SDK module must not depend on esp-* crates"
+
+[[rules]]
+id = "no-include-bytes-media"
+severity = "warning"
+kind = "macro_call"
+macros = ["include_bytes"]
+arg_contains = [".gif", ".bmp", ".png", ".jpg", ".raw"]
+message = "avoid include_bytes! for media assets; store them in the 'assets' partition (AIMG)"
+
+[[rules]]
+id = "no-secret-logs"
+severity = "error"
+kind = "macro_call"
+macros = ["trace", "debug", "info", "success", "warning", "error", "cyber", "println"]
+arg_contains = ["password", "passphrase", "setup_key", "secret", "wifi_cred"]
+message = "never log secrets, passwords, or raw credentials"
+
+[[rules]]
+id = "unsafe-needs-safety"
+severity = "error"
+kind = "unsafe_block"
+require_comment = "// SAFETY:"
+message = "unsafe block must have a nearby '// SAFETY:' justification comment"
+
+[[rules]]
+id = "no-unwrap"
+severity = "warning"
+kind = "method_call"
+method = "unwrap"
+message = "avoid .unwrap() in production code; propagate errors with '?' or handle explicitly"
+
+[[rules]]
+id = "no-expect"
+severity = "warning"
+kind = "method_call"
+method = "expect"
+allow_receivers = ["spawner.spawn"]
+message = "avoid .expect() in production code; propagate errors or justify with // lint:allow(no-expect)"
+
+[[rules]]
+id = "no-debug-panics"
+severity = "error"
+kind = "macro_call"
+macros = ["panic", "todo", "unimplemented", "dbg"]
+message = "avoid panic!/todo!/unimplemented!/dbg! in production firmware code"
+
+[[rules]]
+id = "no-raw-println"
+severity = "warning"
+kind = "macro_call"
+macros = ["println", "eprintln", "print"]
+message = "use sdk_firmware logging macros (info!, debug!, warning!, error!) instead of println!"
+
+[[rules]]
+id = "no-unbounded-alloc"
+severity = "error"
+kind = "path_use"
+paths = ["alloc::vec", "alloc::string", "alloc::boxed"]
+message = "avoid unbounded heap allocations; use heapless or sdk_firmware::psram::allocator"
+
+[[rules]]
+id = "no-esp-alloc-psram-macro"
+severity = "warning"
+kind = "macro_call"
+macros = ["psram_allocator"]
+message = "avoid esp_alloc::psram_allocator!; use PsramArena with SRAM-resident BlockMeta"
+
+[[rules]]
+id = "no-logic-in-mod-rs"
+severity = "warning"
+kind = "mod_no_logic"
+message = "keep mod.rs/lib.rs for module declarations and re-exports; move functions/impls to leaf modules"
+
+[[rules]]
+id = "no-atomic-in-psram-pool"
+severity = "error"
+kind = "generic_type_arg"
+types = ["TypedPool", "ContiguousVector", "SegmentedVector", "MapPool"]
+forbid_arg_contains = ["Atomic"]
+message = "never store Atomic* types in PSRAM pools; keep atomics in internal SRAM"
+
+[[rules]]
+id = "no-use-in-fn"
+severity = "warning"
+kind = "use_in_fn"
+message = "move 'use' imports to the top of the file (or mod tests)"

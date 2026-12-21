@@ -1,12 +1,11 @@
 //! Concurrent access-point and station interface setup.
 
+use super::{ApConfig, ApError};
 use embassy_net::{Config, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
 use esp_radio::wifi::{
 	AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface, WifiController,
 	ap::AccessPointConfig, sta::StationConfig,
 };
-
-use super::{ApConfig, ApError};
 
 /// Credentials used by the station interface when joining an upstream network.
 #[derive(Clone, Copy)]
@@ -69,11 +68,13 @@ pub fn start_ap_station(
 /// * `ap_resources` - Static AP stack resources.
 /// * `station_resources` - Static upstream station stack resources.
 /// * `config` - SSID, AP addressing, and optional station credentials.
-/// * `station_hostname` - Optional single hostname label sent as DHCP option 12.
+/// * `station_hostname` - Optional single hostname label sent as DHCP option
+///   12.
 ///
 /// # Errors
 /// Returns [`ApError::InvalidHostname`] if the station name does not fit the
-/// DHCP hostname field, or another [`ApError`] if the radio configuration fails.
+/// DHCP hostname field, or another [`ApError`] if the radio configuration
+/// fails.
 pub fn start_ap_station_with_hostname(
 	wifi: esp_hal::peripherals::WIFI<'static>,
 	ap_resources: &'static mut StackResources<8>,

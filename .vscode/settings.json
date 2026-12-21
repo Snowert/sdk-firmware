@@ -2,5 +2,6 @@
   "rust-analyzer.cargo.noDefaultFeatures": true,
   "rust-analyzer.cargo.features": ["vscode"],
   "rust-analyzer.cargo.target": "xtensa-esp32s3-none-elf",
-  "rust-analyzer.check.allTargets": false
+  "rust-analyzer.check.allTargets": false,
+  "rust-analyzer.rustfmt.extraArgs": ["+nightly"]
 }

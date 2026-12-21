@@ -1,0 +1,23 @@
+[package]
+name = "sdk-docs-mcp"
+description = "Token-efficient MCP server for sdk-firmware documentation, error enums, constraints, and doc/code drift checks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sdk-docs-mcp"
+path = "src/main.rs"
+
+[dependencies]
+rmcp.workspace = true
+schemars.workspace = true
+sdk-mcp-core.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

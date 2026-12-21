@@ -4,10 +4,12 @@
 //! with a `critical_section` implementation registered (any Espressif chip
 //! firmware already has one, via `esp_hal`).
 
-use super::arena::{CLASS_COUNT, ClassStats, PsramArena};
-use super::error::PoolError;
-use super::handle::BlockHandle;
-use super::size_class::SizeClass;
+use super::{
+	arena::{CLASS_COUNT, ClassStats, PsramArena},
+	error::PoolError,
+	handle::BlockHandle,
+	size_class::SizeClass,
+};
 use core::cell::RefCell;
 use critical_section::Mutex;
 

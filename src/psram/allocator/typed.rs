@@ -1,13 +1,16 @@
 //! Typed pools: bind a Rust type to a size class, constructing/destroying
 //! values in place instead of exposing raw payload bytes.
 
-use super::arena::PsramArena;
-use super::error::PoolError;
-use super::handle::BlockHandle;
-use super::handle::{PoolId, next_pool_id};
-use super::size_class::SizeClass;
-use core::marker::PhantomData;
-use core::mem::{align_of, size_of};
+use super::{
+	arena::PsramArena,
+	error::PoolError,
+	handle::{BlockHandle, PoolId, next_pool_id},
+	size_class::SizeClass,
+};
+use core::{
+	marker::PhantomData,
+	mem::{align_of, size_of},
+};
 
 /// Reference to one allocated `T`, produced by [`TypedPool::allocate`].
 ///

@@ -1,14 +1,12 @@
 //! Fixed-memory sequential HTTP server for small embedded control interfaces.
 
-use core::future::Future;
-
-use embassy_net::{Stack, tcp::TcpSocket};
-use embassy_time::{Duration, Timer};
-
 use super::{
 	HEADER_BAD_REQUEST, HEADER_NOT_FOUND, HEADER_PAYLOAD_TOO_LARGE, HEADER_REQUEST_TIMEOUT,
 	ParsedRequest, RequestError, parse_request, read_request, send_response,
 };
+use core::future::Future;
+use embassy_net::{Stack, tcp::TcpSocket};
+use embassy_time::{Duration, Timer};
 
 /// Configuration for [`serve`].
 #[derive(Debug, Clone, Copy)]

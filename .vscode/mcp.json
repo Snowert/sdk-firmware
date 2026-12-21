@@ -1,0 +1,14 @@
+{
+  "servers": {
+    "sdk-docs": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-docs-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-lint": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-lint-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    }
+  }
+}

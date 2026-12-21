@@ -24,11 +24,13 @@
 //! Call [`run`] once, early, before starting Embassy/RTOS and before any other
 //! PSRAM access.
 
-use esp_hal::peripherals::{PSRAM, RTC_TIMER};
-use esp_hal::psram::{FlashFreq, Psram, PsramConfig, PsramMode, PsramSize, SpiRamFreq};
-use esp_hal::rtc_cntl::{Rtc, RwdtStage, SocResetReason};
-use esp_hal::system::reset_reason;
-use esp_hal::time::Duration;
+use esp_hal::{
+	peripherals::{PSRAM, RTC_TIMER},
+	psram::{FlashFreq, Psram, PsramConfig, PsramMode, PsramSize, SpiRamFreq},
+	rtc_cntl::{Rtc, RwdtStage, SocResetReason},
+	system::reset_reason,
+	time::Duration,
+};
 
 const ARRAY_LEN: usize = 4096;
 
@@ -109,12 +111,14 @@ pub fn run(psram: PSRAM<'static>, rtc_timer: RTC_TIMER<'static>) -> Option<Probe
 
 	if previous_probe == 0 {
 		// The mapped transaction and reset must not return through flash-backed
-		// code: on this board, PSRAM traffic can invalidate the flash instruction
-		// path, and the HAL reset wrapper also reads clock state from flash.
+		// code: on this board, PSRAM traffic can invalidate the flash
+		// instruction path, and the HAL reset wrapper also reads clock state
+		// from flash.
 		raw_probe_then_reset(start)
 	}
 
-	// Second boot (`previous_probe == 1`): sort and validate entirely from IRAM.
+	// Second boot (`previous_probe == 1`): sort and validate entirely from
+	// IRAM.
 	if size < ARRAY_LEN * core::mem::size_of::<u32>() {
 		return Some(ProbeOutcome::RegionTooSmall);
 	}

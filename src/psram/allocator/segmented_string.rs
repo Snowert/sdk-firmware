@@ -7,11 +7,12 @@
 //! fragmentation. The cost: no direct `&str` over the whole string,
 //! only per-chunk access or a copy via [`SegmentedString::copy_to`].
 
-use super::arena::PsramArena;
-use super::error::PoolError;
-use super::handle::BlockHandle;
-use super::handle::{PoolId, next_pool_id};
-use super::size_class::SizeClass;
+use super::{
+	arena::PsramArena,
+	error::PoolError,
+	handle::{BlockHandle, PoolId, next_pool_id},
+	size_class::SizeClass,
+};
 
 /// A byte string split across up to `MAX_CHUNKS` same-size, independently
 /// allocated blocks.

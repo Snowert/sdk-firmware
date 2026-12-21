@@ -4,13 +4,17 @@
 //! `ContiguousVector<T>` and its chunked counterpart [`super::SegmentedVector`]
 //! from spec section 17.2.
 
-use super::arena::PsramArena;
-use super::contiguous::ContiguousBlocks;
-use super::error::PoolError;
-use super::handle::{PoolId, next_pool_id};
-use super::size_class::SizeClass;
-use core::marker::PhantomData;
-use core::mem::{align_of, size_of};
+use super::{
+	arena::PsramArena,
+	contiguous::ContiguousBlocks,
+	error::PoolError,
+	handle::{PoolId, next_pool_id},
+	size_class::SizeClass,
+};
+use core::{
+	marker::PhantomData,
+	mem::{align_of, size_of},
+};
 
 /// Growable contiguous array of `T`, stored directly in a [`PsramArena`].
 ///

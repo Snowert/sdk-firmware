@@ -1,0 +1,39 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "mcp: rebuild all (release)",
+      "type": "shell",
+      "command": "cargo build --release -p sdk-docs-mcp -p sdk-lint-mcp",
+      "options": {
+        "cwd": "${workspaceFolder}/mcp"
+      },
+      "group": "build",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "mcp: check (fmt + test + clippy)",
+      "type": "shell",
+      "command": "cargo +nightly fmt --check; if ($LASTEXITCODE -eq 0) { cargo test --workspace }; if ($LASTEXITCODE -eq 0) { cargo clippy --workspace --all-targets -- -D warnings }",
+      "options": {
+        "cwd": "${workspaceFolder}/mcp"
+      },
+      "group": "test",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "sdk-lint: check rules",
+      "type": "shell",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-lint-mcp.exe --check --sdk-root ${workspaceFolder}",
+      "group": "test",
+      "problemMatcher": ["$rustc"]
+    },
+    {
+      "label": "sdk-lint: check rules + clippy",
+      "type": "shell",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-lint-mcp.exe --check --clippy --sdk-root ${workspaceFolder}",
+      "group": "test",
+      "problemMatcher": ["$rustc"]
+    }
+  ]
+}

@@ -1,8 +1,10 @@
 //! SSD1306 I2C bring-up: bus configuration and the two supported drawing modes.
 
-use esp_hal::Blocking;
-use esp_hal::gpio::interconnect::{PeripheralInput, PeripheralOutput};
-use esp_hal::i2c::master::{Config as I2cConfig, I2c, Instance};
+use esp_hal::{
+	Blocking,
+	gpio::interconnect::{PeripheralInput, PeripheralOutput},
+	i2c::master::{Config as I2cConfig, I2c, Instance},
+};
 use ssd1306::{
 	I2CDisplayInterface, Ssd1306,
 	mode::{BufferedGraphicsMode, TerminalMode},

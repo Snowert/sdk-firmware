@@ -99,6 +99,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `audio-i2s-tone`          | Tone/melody playback over the shared continuous-DMA ESP-HAL I2S stream       | chip with supported I2S       |
 | `development`             | `debug-logs` + `trace-logs` + `logging-esp-uart` + `metrics-heap`           | any Espressif chip            |
 | `all`                     | Every functional feature above (still pick one `chip-*`)                    | varies by feature             |
+| `vscode`                  | Dev/IDE-only feature (`all` + `chip-esp32s3`) for rust-analyzer and linting | dev/IDE only (esp32s3)        |
 
 ## Usage
 

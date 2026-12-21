@@ -6,13 +6,16 @@
 //! access instead of the compiler enforcing it. Prefer [`super::TypedPool<T>`]
 //! when every value has the same type.
 
-use super::arena::PsramArena;
-use super::error::PoolError;
-use super::handle::BlockHandle;
-use super::handle::{PoolId, next_pool_id};
-use super::size_class::SizeClass;
-use core::any::TypeId;
-use core::mem::{align_of, size_of};
+use super::{
+	arena::PsramArena,
+	error::PoolError,
+	handle::{BlockHandle, PoolId, next_pool_id},
+	size_class::SizeClass,
+};
+use core::{
+	any::TypeId,
+	mem::{align_of, size_of},
+};
 
 /// Reference to one allocated, type-erased value, produced by
 /// [`ObjectPool::allocate`].

@@ -26,11 +26,12 @@
 //! supplied in SRAM by the firmware; entries themselves remain in their
 //! existing PSRAM blocks.
 
-use super::contiguous::ContiguousBlocks;
-use super::error::PoolError;
-use super::handle::BlockHandle;
-use super::handle::PoolId;
-use super::size_class::SizeClass;
+use super::{
+	contiguous::ContiguousBlocks,
+	error::PoolError,
+	handle::{BlockHandle, PoolId},
+	size_class::SizeClass,
+};
 
 pub(super) const CLASS_COUNT: usize = SizeClass::ALL.len();
 
@@ -64,8 +65,8 @@ pub struct BlockMeta {
 	state: BlockState,
 	generation: u32,
 	owner: PoolId,
-	// Links this block into whichever list its current `state` belongs to (the free list or the
-	// cached list); unused while `InUse`.
+	// Links this block into whichever list its current `state` belongs to (the
+	// free list or the cached list); unused while `InUse`.
 	next: Option<u32>,
 }
 
