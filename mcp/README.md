@@ -60,6 +60,7 @@ mcp/
     sdk-sandbox-mcp/         # Ninth MCP server (off-device host simulation)
     sdk-fuzz-mcp/            # Tenth MCP server (host tests & fuzz harnesses)
     sdk-upgrade-mcp/         # Eleventh MCP server (SDK & esp-hal migration)
+    sdk-pins-mcp/            # Twelfth MCP server (declarative GPIO & KiCad PCB mapping)
 ```
 
 ## Design Rules (for all MCP servers)

@@ -54,6 +54,11 @@
       "type": "stdio",
       "command": "${workspaceFolder}/mcp/target/release/sdk-upgrade-mcp.exe",
       "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-pins": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-pins-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
     }
   }
 }

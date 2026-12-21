@@ -34,3 +34,4 @@ When linting or running Clippy on `sdk-firmware`, `mcp/`, or any consuming firmw
 - **Off-device simulation**: use `sdk_sandbox_color`, `sdk_sandbox_text_scroll`, `sdk_sandbox_http_parse` (`sdk-sandbox`).
 - **Host tests & fuzzing**: use `sdk_run_host_tests`, `sdk_fuzz_http_corpus`, `sdk_fuzz_codec_template` (`sdk-fuzz`).
 - **SDK / `esp-hal` upgrades**: use `sdk_upgrade_plan` (`sdk-upgrade`).
+- **Declarative GPIO & PCB mapping**: use `sdk_parse_pcb_pins`, `sdk_get_pin_mapping`, `sdk_set_pin_mapping`, `sdk_validate_pin_mapping` (`sdk-pins`).

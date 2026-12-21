@@ -9,7 +9,7 @@
 //! hardcoded to one chip. A firmware selects exactly one `chip-*` feature plus
 //! whichever functional features it needs; see `README.md` for the full list.
 
-#[cfg(test)]
+#[cfg(any(test, feature = "pins-build"))]
 extern crate std;
 
 #[macro_use]
@@ -48,3 +48,6 @@ pub mod psram;
 
 #[cfg(feature = "system-reset-button")]
 pub mod system;
+
+#[cfg(any(feature = "board-pins", feature = "pins-build"))]
+pub mod pins;

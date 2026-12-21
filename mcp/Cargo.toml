@@ -13,6 +13,7 @@ members = [
 	"crates/sdk-sandbox-mcp",
 	"crates/sdk-fuzz-mcp",
 	"crates/sdk-upgrade-mcp",
+	"crates/sdk-pins-mcp",
 ]
 
 [workspace.package]

@@ -43,6 +43,10 @@
     "sdk-upgrade": {
       "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-upgrade-mcp.exe",
       "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-pins": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-pins-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
     }
   }
 }

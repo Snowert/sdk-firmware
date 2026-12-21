@@ -137,8 +137,13 @@ audio-i2s-tone = ["audio-tone", "audio-i2s"]
 # chip/vendor dependency: it only manages a raw pointer/size the firmware already mapped.
 psram-allocator = ["dep:critical-section"]
 
+# Declarative board GPIO mapping (`pins.json` -> `board_pins!()` + `take_board_pins!()`).
+board-pins = ["dep:esp-hal"]
+# Host-side `build.rs` generator for `pins.json` (used in `[build-dependencies]`).
+pins-build = []
+
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "board-pins"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

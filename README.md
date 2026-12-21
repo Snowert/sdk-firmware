@@ -92,6 +92,8 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                         | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region         | none                          |
 | `system-reset-button`     | Long/short/multiple-press factory-reset button, reset actions, reboot delay | any chip with a GPIO input    |
+| `board-pins`              | Declarative `pins.json` GPIO mapping (`board_pins!`, `take_board_pins!`)    | any Espressif chip            |
+| `pins-build`              | Host `build.rs` generator for `pins.json` -> `$OUT_DIR/board_pins.rs`       | host build script             |
 | `audio-mp3`               | Allocation-free MP3 decoding, PCM conversion, volume state                  | none                          |
 | `audio-tone`              | Allocation-free sine notes and silence sequences                             | none                          |
 | `audio-i2s`                | Shared continuous PCM-to-I2S DMA engine (pulled by playback features)       | chip with supported I2S       |

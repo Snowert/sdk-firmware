@@ -592,6 +592,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sdk-pins-mcp"
+version = "0.1.0"
+dependencies = [
+ "rmcp",
+ "schemars",
+ "sdk-mcp-core",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "sdk-sandbox-mcp"
 version = "0.1.0"
 dependencies = [
