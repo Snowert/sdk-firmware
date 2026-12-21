@@ -9,6 +9,51 @@
       "type": "stdio",
       "command": "${workspaceFolder}/mcp/target/release/sdk-lint-mcp.exe",
       "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-features": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-features-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-budget": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-budget-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-storage": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-storage-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-flash": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-flash-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-scaffold": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-scaffold-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-assets": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-assets-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-sandbox": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-sandbox-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-fuzz": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-fuzz-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
+    },
+    "sdk-upgrade": {
+      "type": "stdio",
+      "command": "${workspaceFolder}/mcp/target/release/sdk-upgrade-mcp.exe",
+      "args": ["--sdk-root", "${workspaceFolder}"]
     }
   }
 }

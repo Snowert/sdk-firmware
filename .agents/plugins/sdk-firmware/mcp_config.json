@@ -1,0 +1,48 @@
+{
+  "mcpServers": {
+    "sdk-docs": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-docs-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-lint": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-lint-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-features": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-features-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-budget": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-budget-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-storage": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-storage-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-flash": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-flash-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-scaffold": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-scaffold-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-assets": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-assets-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-sandbox": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-sandbox-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-fuzz": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-fuzz-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-upgrade": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-upgrade-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    }
+  }
+}

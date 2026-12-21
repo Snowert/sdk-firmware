@@ -4,6 +4,15 @@ members = [
 	"crates/sdk-mcp-core",
 	"crates/sdk-docs-mcp",
 	"crates/sdk-lint-mcp",
+	"crates/sdk-features-mcp",
+	"crates/sdk-budget-mcp",
+	"crates/sdk-storage-mcp",
+	"crates/sdk-flash-mcp",
+	"crates/sdk-scaffold-mcp",
+	"crates/sdk-assets-mcp",
+	"crates/sdk-sandbox-mcp",
+	"crates/sdk-fuzz-mcp",
+	"crates/sdk-upgrade-mcp",
 ]
 
 [workspace.package]

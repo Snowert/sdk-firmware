@@ -31,6 +31,35 @@ mcp/
         engine.rs            # syn AST & text rule evaluator
         clippy.rs            # Deduplicated cargo clippy --message-format=json wrapper
         server.rs            # rmcp 3.16 ServerHandler + pagination support
+    sdk-features-mcp/        # Third MCP server (see crates/sdk-features-mcp/README.md)
+      src/
+        main.rs              # Tokio current_thread entry point + stdio transport
+        resolver.rs          # Goal-to-feature resolution & transitive pruning
+        validator.rs         # Consumer Cargo.toml & esp-* rev alignment checker
+        checker.rs           # Targeted cargo +esp check / host test matrix runner
+        server.rs            # rmcp 3.16 ServerHandler + ResponseBudget
+    sdk-budget-mcp/          # Fourth MCP server (see crates/sdk-budget-mcp/README.md)
+      src/
+        main.rs              # Tokio current_thread entry point + stdio transport
+        estimator.rs         # Chip/feature SRAM footprint & PsramArena planner
+        audit.rs             # Project src/ static & allocator scanner
+        server.rs            # rmcp 3.16 ServerHandler + ResponseBudget
+    sdk-storage-mcp/         # Fifth MCP server (see crates/sdk-storage-mcp/README.md)
+      src/
+        main.rs              # Tokio current_thread entry point + stdio transport
+        partitions.rs        # partitions.csv parser, validator & gap analyzer
+        capacity.rs          # 256-byte KvStore/RecordTable capacity & endurance
+        server.rs            # rmcp 3.16 ServerHandler + ResponseBudget
+    sdk-flash-mcp/           # Sixth MCP server (see crates/sdk-flash-mcp/README.md)
+      src/
+        main.rs              # Tokio current_thread entry point + stdio transport
+        tools.rs             # Project config, ELF/binutils discovery, command runner
+        server.rs            # rmcp 3.16 ServerHandler + ResponseBudget
+    sdk-scaffold-mcp/        # Seventh MCP server (project layout & scaffolding)
+    sdk-assets-mcp/          # Eighth MCP server (AIMG binary asset packs)
+    sdk-sandbox-mcp/         # Ninth MCP server (off-device host simulation)
+    sdk-fuzz-mcp/            # Tenth MCP server (host tests & fuzz harnesses)
+    sdk-upgrade-mcp/         # Eleventh MCP server (SDK & esp-hal migration)
 ```
 
 ## Design Rules (for all MCP servers)
@@ -74,12 +103,12 @@ cd mcp
 cargo +nightly fmt
 cargo +nightly fmt --check
 
-# Unit tests and Clippy
+# Unit tests and lint+Clippy (AI agents: call the `sdk_lint` MCP tool instead of running Clippy in the shell)
 cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+cargo lint -- --clippy
 
 # On Windows, stop running MCP binaries before overwriting target/release/*.exe
-Get-Process sdk-docs-mcp,sdk-lint-mcp -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process sdk-docs-mcp,sdk-lint-mcp,sdk-features-mcp,sdk-budget-mcp,sdk-storage-mcp,sdk-flash-mcp,sdk-scaffold-mcp,sdk-assets-mcp,sdk-sandbox-mcp,sdk-fuzz-mcp,sdk-upgrade-mcp -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # Release build (all MCP servers) + install the cargo-sdk-lint CLI subcommand
 cargo build --release --workspace
@@ -99,7 +128,7 @@ Both servers automatically resolve the `sdk-firmware` root (via `--sdk-root`, `S
 ### 1. VS Code (workspace)
 
 Already configured portably in the repository using `${workspaceFolder}`:
-- [`../.vscode/mcp.json`](../.vscode/mcp.json): declares `sdk-docs` and `sdk-lint` over `stdio` pointing to `mcp/target/release/*.exe`.
+- [`../.vscode/mcp.json`](../.vscode/mcp.json): declares all `sdk-*` MCP servers over `stdio` pointing to `mcp/target/release/*.exe`.
 - [`../.vscode/tasks.json`](../.vscode/tasks.json): provides tasks:
   - **`mcp: rebuild all (release)`**: rebuilds both release binaries (stop running MCP servers first on Windows to avoid `.exe` file locks).
   - **`mcp: check (fmt + test + clippy)`**: runs `+nightly fmt --check`, tests, and `clippy -D warnings`.
@@ -107,7 +136,26 @@ Already configured portably in the repository using `${workspaceFolder}`:
 
 > When only `sdk-firmware` files or `rules.toml` change (`README.md`, `HOW_TO.md`, `Cargo.toml`, `src/*.rs`, `rules.toml`), **no rebuild is needed**: caches reload automatically via `(len, mtime)`.
 
-### 2. Antigravity / Gemini (per-machine global config)
+### 2. Antigravity & VS Code Copilot (one-command global install on a new workstation)
+
+Instead of configuring MCP servers, rules, and skills manually on a new machine, run the installer from `mcp/`:
+
+```powershell
+# Windows (builds all 11 MCP binaries, installs cargo-sdk-lint, and configures Antigravity + VS Code Copilot)
+./install-plugin.ps1
+```
+
+```bash
+# Linux / macOS
+./install-plugin.sh
+```
+
+Use `-SkipBuild` / `--skip-build` if the release binaries are already built, or `-Target antigravity|vscode` (`--target=...`) to install only one client. It sets up:
+- **Antigravity**: `~/.gemini/config/plugins/sdk-firmware/` (all 11 MCP servers, `rules/AGENTS.md`, and 3 workflow skills).
+- **VS Code / GitHub Copilot**: user `mcp.json`, `prompts/sdk-firmware.instructions.md`, `prompts/sdk-*.prompt.md` (`/sdk-bringup`, `/sdk-add-module`, `/sdk-consumer-audit`), and `~/.copilot/skills/`.
+
+<details>
+<summary>Manual mcp_config.json alternative (outside plugin)</summary>
 
 In `~/.gemini/config/mcp_config.json` (machine-local, outside Git):
 
@@ -121,6 +169,22 @@ In `~/.gemini/config/mcp_config.json` (machine-local, outside Git):
     "sdk-lint": {
       "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-lint-mcp.exe",
       "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-features": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-features-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-budget": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-budget-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-storage": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-storage-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
+    },
+    "sdk-flash": {
+      "command": "<path/to/sdk-firmware>/mcp/target/release/sdk-flash-mcp.exe",
+      "args": ["--sdk-root", "<path/to/sdk-firmware>"]
     }
   }
 }
@@ -132,11 +196,13 @@ Optional — to inspect server logs on `stderr` without affecting `stdout`:
 "env": { "RUST_LOG": "info" }
 ```
 
+</details>
+
 ### 3. AI Rules to Prioritize the MCP
 
 Without an explicit rule, an agent may read raw `README.md` or `HOW_TO.md` files instead of calling the MCP (losing the token savings).
 
-- **In this repository (portable across machines)**: [`../.agents/rules/sdk-docs-mcp.md`](../.agents/rules/sdk-docs-mcp.md) and [`../.agents/rules/sdk-lint-mcp.md`](../.agents/rules/sdk-lint-mcp.md)
+- **In this repository (portable across machines)**: [`../.agents/rules/sdk-docs-mcp.md`](../.agents/rules/sdk-docs-mcp.md), [`../.agents/rules/sdk-lint-mcp.md`](../.agents/rules/sdk-lint-mcp.md), [`../.agents/rules/sdk-features-mcp.md`](../.agents/rules/sdk-features-mcp.md), [`../.agents/rules/sdk-budget-mcp.md`](../.agents/rules/sdk-budget-mcp.md), [`../.agents/rules/sdk-storage-mcp.md`](../.agents/rules/sdk-storage-mcp.md), and [`../.agents/rules/sdk-flash-mcp.md`](../.agents/rules/sdk-flash-mcp.md)
 - **In a consuming firmware project**: copy the same rules into `<project>/.agents/rules/` so they load automatically on any workstation.
 - **Globally on a workstation**: place the rules in `~/.gemini/GEMINI.md` (applies to all local projects, even without `.agents/rules/`).
 

@@ -3,3 +3,9 @@
 
 [overrides."no-raw-println"]
 enabled = false
+
+[overrides."no-unbounded-format"]
+enabled = false
+
+[overrides."no-static-mut"]
+enabled = false

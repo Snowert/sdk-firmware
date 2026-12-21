@@ -4,7 +4,7 @@
     {
       "label": "mcp: rebuild all (release)",
       "type": "shell",
-      "command": "cargo build --release -p sdk-docs-mcp -p sdk-lint-mcp",
+      "command": "cargo build --release --workspace",
       "options": {
         "cwd": "${workspaceFolder}/mcp"
       },
@@ -12,9 +12,9 @@
       "problemMatcher": ["$rustc"]
     },
     {
-      "label": "mcp: check (fmt + test + clippy)",
+      "label": "mcp: check (fmt + test + sdk-lint)",
       "type": "shell",
-      "command": "cargo +nightly fmt --check; if ($LASTEXITCODE -eq 0) { cargo test --workspace }; if ($LASTEXITCODE -eq 0) { cargo clippy --workspace --all-targets -- -D warnings }",
+      "command": "cargo +nightly fmt --check; if ($LASTEXITCODE -eq 0) { cargo test --workspace }; if ($LASTEXITCODE -eq 0) { ./target/release/sdk-lint-mcp.exe --check --clippy --project-path . }",
       "options": {
         "cwd": "${workspaceFolder}/mcp"
       },

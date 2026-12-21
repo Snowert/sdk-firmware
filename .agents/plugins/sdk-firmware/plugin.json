@@ -1,0 +1,4 @@
+{
+  "name": "sdk-firmware",
+  "description": "ESP32 no_std sdk-firmware MCP suite (docs, lint, features, budget, storage, flash, scaffold, assets, sandbox, fuzz, upgrade), rules, and workflow skills."
+}
