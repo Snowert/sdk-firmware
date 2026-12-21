@@ -1,0 +1,23 @@
+[package]
+name = "sdk-budget-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Token-efficient MCP server for sdk-firmware SRAM, PSRAM, DMA, and static memory budgeting"
+
+[[bin]]
+name = "sdk-budget-mcp"
+path = "src/main.rs"
+
+[dependencies]
+sdk-mcp-core.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
