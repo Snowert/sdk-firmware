@@ -1,8 +1,14 @@
 //! MCP server for ESP32 flashing, board diagnostics, ELF section sizing, and
 //! backtrace decoding.
 
-use crate::tools::{
-	find_esp_binutil, inspect_project_flash_config, resolve_elf_path, run_compact_command,
+use crate::{
+	bundle::{
+		FlashBundleOptions, PackFirmwareOptions, flash_firmware_bundle, inspect_bundle,
+		pack_firmware_bundle,
+	},
+	tools::{
+		find_esp_binutil, inspect_project_flash_config, resolve_elf_path, run_compact_command,
+	},
 };
 use rmcp::{
 	ServerHandler,
@@ -17,7 +23,10 @@ use sdk_mcp_core::{
 	tool_err,
 };
 use serde::Deserialize;
-use std::path::{Path, PathBuf};
+use std::{
+	fs,
+	path::{Path, PathBuf},
+};
 
 /// MCP server for ESP32 deployment and diagnostics.
 pub struct SdkFlashServer {
@@ -110,6 +119,67 @@ struct FlashAppParams {
 	#[serde(default)]
 	skip_build: Option<bool>,
 	/// Preview exact commands without building or flashing (default `false`).
+	#[serde(default)]
+	dry_run: Option<bool>,
+	/// Maximum output characters (default 1600, max 12000).
+	#[serde(default)]
+	max_chars: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackFirmwareParams {
+	/// Firmware project root (defaults to current working directory).
+	#[serde(default)]
+	project_path: Option<String>,
+	/// Optional output `.fwpack` path.
+	#[serde(default)]
+	output_path: Option<String>,
+	/// Optional path to also emit a flat `0x0` merged factory `.bin`.
+	#[serde(default)]
+	factory_bin: Option<String>,
+	/// Build Rust firmware in `--release` mode (default `true`).
+	#[serde(default)]
+	release: Option<bool>,
+	/// Skip running the web UI build command (default `false`).
+	#[serde(default)]
+	skip_web_build: Option<bool>,
+	/// Skip running `cargo +esp build` (default `false`).
+	#[serde(default)]
+	skip_rust_build: Option<bool>,
+	/// Preview planned steps without executing builds or writing files.
+	#[serde(default)]
+	dry_run: Option<bool>,
+	/// Maximum output characters (default 1600, max 12000).
+	#[serde(default)]
+	max_chars: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct InspectBundleParams {
+	/// Path to an `.fwpack` (`AFWB` v1) archive.
+	bundle_path: String,
+	/// Maximum output characters (default 1600, max 12000).
+	#[serde(default)]
+	max_chars: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct FlashBundleParams {
+	/// Path to an `.fwpack` (`AFWB` v1) archive.
+	bundle_path: String,
+	/// Optional serial port override (e.g. `COM3`).
+	#[serde(default)]
+	port: Option<String>,
+	/// Optional baud rate override.
+	#[serde(default)]
+	baud: Option<u32>,
+	/// Optional comma-separated partition labels to erase before writing.
+	#[serde(default)]
+	erase_parts: Option<String>,
+	/// Open serial monitor after flashing (default `false`).
+	#[serde(default)]
+	monitor: Option<bool>,
+	/// Preview exact espflash commands without flashing (default `false`).
 	#[serde(default)]
 	dry_run: Option<bool>,
 	/// Maximum output characters (default 1600, max 12000).
@@ -382,6 +452,109 @@ impl SdkFlashServer {
 
 		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
 		for line in out.lines() {
+			if !budget.push_line(line) {
+				break;
+			}
+		}
+		ok_text(budget.finish(None))
+	}
+
+	#[tool(
+		description = "Build web UI + firmware ELF and pack them into a single AFWB v1 (.fwpack) archive with CRC32 validation."
+	)]
+	async fn sdk_pack_firmware(
+		&self,
+		Parameters(params): Parameters<PackFirmwareParams>,
+	) -> CallToolResult {
+		let opts = PackFirmwareOptions {
+			project_root: resolve_project_root(params.project_path.as_deref()),
+			output_path: params
+				.output_path
+				.as_deref()
+				.map(str::trim)
+				.filter(|s| !s.is_empty())
+				.map(PathBuf::from),
+			factory_bin_path: params
+				.factory_bin
+				.as_deref()
+				.map(str::trim)
+				.filter(|s| !s.is_empty())
+				.map(PathBuf::from),
+			release: params.release.unwrap_or(true),
+			skip_web_build: params.skip_web_build.unwrap_or(false),
+			skip_rust_build: params.skip_rust_build.unwrap_or(false),
+			dry_run: params.dry_run.unwrap_or(false),
+		};
+		let report = match pack_firmware_bundle(&opts).await {
+			Ok(r) => r,
+			Err(e) => return tool_err(e),
+		};
+		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		for line in &report.lines {
+			if !budget.push_line(line) {
+				break;
+			}
+		}
+		ok_text(budget.finish(None))
+	}
+
+	#[tool(
+		description = "Inspect and CRC-validate an AFWB v1 (.fwpack) single-archive firmware bundle."
+	)]
+	async fn sdk_inspect_bundle(
+		&self,
+		Parameters(params): Parameters<InspectBundleParams>,
+	) -> CallToolResult {
+		let path = PathBuf::from(params.bundle_path.trim());
+		let bytes = match fs::read(&path) {
+			Ok(b) => b,
+			Err(e) => return tool_err(format!("failed to read {}: {e}", path.display())),
+		};
+		let manifest = match inspect_bundle(&bytes) {
+			Ok(m) => m,
+			Err(e) => return tool_err(e),
+		};
+		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		let _ = budget.push_line(&format!(
+			"{}: valid AFWB v{} | pkg={} | chip={} | flash={}",
+			path.display(),
+			manifest.format_version,
+			manifest.package,
+			manifest.chip,
+			manifest.flash_size.as_deref().unwrap_or("-")
+		));
+		for seg in &manifest.segments {
+			if !budget.push_line(&format!(
+				"- {} | flash=0x{:X} | len={} B | crc32=0x{:08X}",
+				seg.label, seg.flash_offset, seg.length, seg.crc32
+			)) {
+				break;
+			}
+		}
+		ok_text(budget.finish(None))
+	}
+
+	#[tool(
+		description = "Flash all segments of an AFWB v1 (.fwpack) archive in one command while preserving writable data partitions."
+	)]
+	async fn sdk_flash_bundle(
+		&self,
+		Parameters(params): Parameters<FlashBundleParams>,
+	) -> CallToolResult {
+		let opts = FlashBundleOptions {
+			bundle_path: PathBuf::from(params.bundle_path.trim()),
+			port: params.port,
+			baud: params.baud,
+			erase_parts: params.erase_parts,
+			monitor: params.monitor.unwrap_or(false),
+			dry_run: params.dry_run.unwrap_or(false),
+		};
+		let lines = match flash_firmware_bundle(&opts).await {
+			Ok(l) => l,
+			Err(e) => return tool_err(e),
+		};
+		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		for line in &lines {
 			if !budget.push_line(line) {
 				break;
 			}

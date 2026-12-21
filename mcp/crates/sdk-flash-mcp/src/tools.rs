@@ -1,12 +1,45 @@
-//! Helpers for discovering project target/ELF paths, ESP toolchain binaries
-//! (`espflash`, `xtensa-esp-elf-size`, `xtensa-esp-elf-addr2line`), and running
-//! compact diagnostic/deployment commands.
+//! Helpers for discovering project target/ELF paths, `[package.metadata.sdk]`
+//! declarative config, `partitions.csv` rows, ESP toolchain binaries, and
+//! running compact deployment commands.
 
 use std::{
 	fs,
 	path::{Path, PathBuf},
 };
 use tokio::process::Command;
+
+/// Declarative web UI build & packaging metadata from
+/// `[package.metadata.sdk.web]`.
+#[derive(Debug)]
+pub struct SdkWebMetadata {
+	/// Target partition label in `partitions.csv` (default `"web"`).
+	pub partition: String,
+	/// Optional web source directory where `build_command` runs.
+	pub source_dir: Option<PathBuf>,
+	/// Optional shell command to build the web UI (e.g. `"npm run build"`).
+	pub build_command: Option<String>,
+	/// Directory containing built web files to pack into `AWBP` v1.
+	pub dist_dir: PathBuf,
+	/// Whether to gzip-compress compressible assets (default `true`).
+	pub gzip: bool,
+}
+
+/// Parsed row from an ESP-IDF `partitions.csv` file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PartitionRow {
+	/// Partition label (e.g. `factory`, `wifi_cred`, `web`).
+	pub name: String,
+	/// Partition type (`app`, `data`, etc.).
+	pub kind: String,
+	/// Partition subtype (`factory`, `spiffs`, etc.).
+	pub subtype: String,
+	/// Flash offset in bytes.
+	pub offset: u64,
+	/// Partition size in bytes.
+	pub size: u64,
+	/// Whether the `readonly` flag is set in the flags column.
+	pub read_only: bool,
+}
 
 /// Parsed project build/flash metadata from `Cargo.toml` and
 /// `.cargo/config.toml`.
@@ -16,6 +49,12 @@ pub struct ProjectFlashConfig {
 	pub package_name: Option<String>,
 	/// Target triple from `.cargo/config.toml` `[build].target`.
 	pub target: Option<String>,
+	/// Chip name (`esp32s3`, `esp32c6`, etc.) from
+	/// `[package.metadata.sdk].chip` or inferred from `target`.
+	pub chip: Option<String>,
+	/// Flash size (`4mb`, `8mb`, `16mb`, etc.) from
+	/// `[package.metadata.sdk].flash_size`.
+	pub flash_size: Option<String>,
 	/// Partition table path from `.cargo/config.toml` runner or
 	/// `resources/partitions/partitions.csv`.
 	pub partition_table: Option<PathBuf>,
@@ -23,20 +62,67 @@ pub struct ProjectFlashConfig {
 	pub target_app_partition: Option<String>,
 	/// Baud rate from runner (e.g. `921600`).
 	pub baud: Option<u32>,
+	/// Optional declarative web UI packaging config.
+	pub web: Option<SdkWebMetadata>,
 }
 
-/// Discovers `Cargo.toml` package name and `.cargo/config.toml` settings.
+/// Discovers `Cargo.toml` metadata and `.cargo/config.toml` settings.
 pub fn inspect_project_flash_config(project_root: &Path) -> ProjectFlashConfig {
 	let mut cfg = ProjectFlashConfig::default();
 
 	if let Ok(cargo_text) = fs::read_to_string(project_root.join("Cargo.toml"))
 		&& let Ok(doc) = toml::from_str::<toml::Value>(&cargo_text)
 	{
-		cfg.package_name = doc
-			.get("package")
+		let pkg = doc.get("package");
+		cfg.package_name = pkg
 			.and_then(|p| p.get("name"))
 			.and_then(toml::Value::as_str)
 			.map(str::to_owned);
+
+		if let Some(sdk_meta) = pkg
+			.and_then(|p| p.get("metadata"))
+			.and_then(|m| m.get("sdk"))
+		{
+			cfg.chip = sdk_meta
+				.get("chip")
+				.and_then(toml::Value::as_str)
+				.map(str::to_owned);
+			cfg.flash_size = sdk_meta
+				.get("flash_size")
+				.and_then(toml::Value::as_str)
+				.map(str::to_owned);
+			if let Some(web) = sdk_meta.get("web") {
+				let partition = web
+					.get("partition")
+					.and_then(toml::Value::as_str)
+					.unwrap_or("web")
+					.to_owned();
+				let source_dir = web
+					.get("source_dir")
+					.and_then(toml::Value::as_str)
+					.map(|s| project_root.join(s));
+				let build_command = web
+					.get("build_command")
+					.and_then(toml::Value::as_str)
+					.map(str::to_owned);
+				let dist_dir = web
+					.get("dist_dir")
+					.and_then(toml::Value::as_str)
+					.map(|s| project_root.join(s))
+					.unwrap_or_else(|| project_root.join("resources/web"));
+				let gzip = web
+					.get("gzip")
+					.and_then(toml::Value::as_bool)
+					.unwrap_or(true);
+				cfg.web = Some(SdkWebMetadata {
+					partition,
+					source_dir,
+					build_command,
+					dist_dir,
+					gzip,
+				});
+			}
+		}
 	}
 
 	if let Ok(cfg_text) = fs::read_to_string(project_root.join(".cargo/config.toml"))
@@ -59,6 +145,12 @@ pub fn inspect_project_flash_config(project_root: &Path) -> ProjectFlashConfig {
 		}
 	}
 
+	if cfg.chip.is_none()
+		&& let Some(target_name) = cfg.target.as_deref()
+	{
+		cfg.chip = infer_chip_from_target(target_name).map(str::to_owned);
+	}
+
 	if cfg.partition_table.is_none() {
 		let candidate = project_root.join("resources/partitions/partitions.csv");
 		if candidate.is_file() {
@@ -67,6 +159,77 @@ pub fn inspect_project_flash_config(project_root: &Path) -> ProjectFlashConfig {
 	}
 
 	cfg
+}
+
+/// Infers an `espflash` `--chip` name from a Rust target triple.
+pub fn infer_chip_from_target(target: &str) -> Option<&'static str> {
+	[
+		"esp32s3", "esp32s2", "esp32c6", "esp32c3", "esp32c2", "esp32h2", "esp32",
+	]
+	.into_iter()
+	.find(|chip| target.contains(chip))
+}
+
+/// Parses rows of an ESP-IDF `partitions.csv` file, including the `readonly`
+/// flag.
+pub fn parse_partitions_csv_rows(text: &str) -> Result<Vec<PartitionRow>, String> {
+	let mut rows = Vec::new();
+	for (idx, line) in text.lines().enumerate() {
+		let trimmed = line.trim();
+		if trimmed.is_empty() || trimmed.starts_with('#') {
+			continue;
+		}
+		let cols: Vec<&str> = trimmed.split(',').map(str::trim).collect();
+		if cols.len() < 5 {
+			return Err(format!(
+				"partitions.csv line {}: expected at least 5 CSV columns",
+				idx + 1
+			));
+		}
+		let offset = parse_size_or_offset(cols[3])
+			.map_err(|e| format!("partitions.csv line {} ({}): {e}", idx + 1, cols[0]))?;
+		let size = parse_size_or_offset(cols[4])
+			.map_err(|e| format!("partitions.csv line {} ({}): {e}", idx + 1, cols[0]))?;
+		let flags_col = cols.get(5).copied().unwrap_or("");
+		let read_only = flags_col
+			.split(':')
+			.any(|flag| flag.trim().eq_ignore_ascii_case("readonly"));
+		rows.push(PartitionRow {
+			name: cols[0].to_owned(),
+			kind: cols[1].to_ascii_lowercase(),
+			subtype: cols[2].to_ascii_lowercase(),
+			offset,
+			size,
+			read_only,
+		});
+	}
+	Ok(rows)
+}
+
+fn parse_size_or_offset(raw: &str) -> Result<u64, String> {
+	let s = raw.trim();
+	if s.is_empty() {
+		return Err("empty numeric field".to_owned());
+	}
+	if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+		return u64::from_str_radix(hex, 16).map_err(|_| format!("invalid hex value '{s}'"));
+	}
+	if let Some(k) = s.strip_suffix('K').or_else(|| s.strip_suffix('k')) {
+		let n: u64 = k
+			.trim()
+			.parse()
+			.map_err(|_| format!("invalid KiB value '{s}'"))?;
+		return Ok(n * 1024);
+	}
+	if let Some(m) = s.strip_suffix('M').or_else(|| s.strip_suffix('m')) {
+		let n: u64 = m
+			.trim()
+			.parse()
+			.map_err(|_| format!("invalid MiB value '{s}'"))?;
+		return Ok(n * 1024 * 1024);
+	}
+	s.parse::<u64>()
+		.map_err(|_| format!("invalid integer value '{s}'"))
 }
 
 fn parse_runner_flags(project_root: &Path, runner: &str, cfg: &mut ProjectFlashConfig) {
@@ -188,6 +351,15 @@ pub async fn run_compact_command(
 	Ok(if stdout.is_empty() { stderr } else { stdout })
 }
 
+/// Runs a shell command string (`cmd /C` on Windows, `sh -c` on Unix).
+pub async fn run_shell_command(command: &str, cwd: &Path) -> Result<String, String> {
+	if cfg!(windows) {
+		run_compact_command("cmd", &["/C", command], Some(cwd)).await
+	} else {
+		run_compact_command("sh", &["-c", command], Some(cwd)).await
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -203,5 +375,20 @@ mod tests {
 		assert_eq!(cfg.baud, Some(921600));
 		assert_eq!(cfg.target_app_partition.as_deref(), Some("factory"));
 		assert!(cfg.partition_table.is_some());
+	}
+
+	#[test]
+	fn parses_readonly_partition_rows() {
+		let csv = "\
+# comment
+nvs, data, nvs, 0x9000, 0x6000,
+web, data, spiffs, 0x615000, 0x80000, readonly
+";
+		let rows = parse_partitions_csv_rows(csv).expect("parse rows");
+		assert_eq!(rows.len(), 2);
+		assert!(!rows[0].read_only);
+		assert!(rows[1].read_only);
+		assert_eq!(rows[1].offset, 0x615000);
+		assert_eq!(rows[1].size, 0x80000);
 	}
 }

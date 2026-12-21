@@ -201,8 +201,13 @@ impl SdkStorageServer {
 		));
 		for e in &entries {
 			let end = e.offset.saturating_add(e.size);
+			let flag_suffix = if e.flags.is_empty() {
+				String::new()
+			} else {
+				format!(" | [{}]", e.flags)
+			};
 			let line = format!(
-				"- {:<10} | {}/{:<7} | 0x{:06X}..0x{:06X} | {}",
+				"- {:<10} | {}/{:<7} | 0x{:06X}..0x{:06X} | {}{flag_suffix}",
 				e.name,
 				e.kind,
 				e.subtype,

@@ -5,6 +5,7 @@
 //! parsing, markdown slicing, Rust source scanning, or token-budgeted output
 //! formatting.
 
+pub mod awbp;
 pub mod config;
 pub mod docs;
 pub mod error;

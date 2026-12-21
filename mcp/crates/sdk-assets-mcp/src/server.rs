@@ -10,7 +10,9 @@ use rmcp::{
 };
 use schemars::JsonSchema;
 use sdk_mcp_core::{
-	SdkStore, ok_text, resolve_sdk_root_from_project,
+	SdkStore,
+	awbp::{inspect_web_pack, pack_web_directory},
+	ok_text, resolve_sdk_root_from_project,
 	response::{ResponseBudget, clamp_max_chars},
 	tool_err,
 };
@@ -46,6 +48,33 @@ struct PackAssetsParams {
 #[derive(Deserialize, JsonSchema)]
 struct InspectAssetPackParams {
 	/// Path to an existing `AIMG` binary pack file.
+	bin_path: String,
+	/// Maximum output characters (default 1600, max 12000).
+	#[serde(default)]
+	max_chars: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct PackWebAssetsParams {
+	/// Directory containing built web UI assets (e.g. `resources/web`).
+	input_dir: String,
+	/// Optional output `.bin` path for the `AWBP` pack (preview if omitted).
+	#[serde(default)]
+	output_bin: Option<String>,
+	/// Gzip-compress compressible web assets (default `true`).
+	#[serde(default)]
+	gzip: Option<bool>,
+	/// Optional target `web` partition size in bytes to check fit.
+	#[serde(default)]
+	partition_bytes: Option<u64>,
+	/// Maximum output characters (default 1600, max 12000).
+	#[serde(default)]
+	max_chars: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct InspectWebPackParams {
+	/// Path to an existing `AWBP` binary web asset pack file.
 	bin_path: String,
 	/// Maximum output characters (default 1600, max 12000).
 	#[serde(default)]
@@ -160,6 +189,106 @@ impl SdkAssetsServer {
 				e.offset,
 				e.length,
 				e.flags
+			)) {
+				break;
+			}
+		}
+		ok_text(budget.finish(None))
+	}
+
+	#[tool(
+		description = "Pack a built web UI directory into an AWBP v1 (optionally gzipped) read-only web asset pack for sdk-firmware::net::http::web_assets."
+	)]
+	async fn sdk_pack_web_assets(
+		&self,
+		Parameters(params): Parameters<PackWebAssetsParams>,
+	) -> CallToolResult {
+		let input_dir = PathBuf::from(params.input_dir.trim());
+		let gzip = params.gzip.unwrap_or(true);
+		let (bytes, entries) = match pack_web_directory(&input_dir, gzip) {
+			Ok(res) => res,
+			Err(e) => return tool_err(e),
+		};
+
+		if let Some(limit) = params.partition_bytes
+			&& (bytes.len() as u64) > limit
+		{
+			return tool_err(format!(
+				"packed AWBP size ({} B) exceeds partition_bytes ({limit} B)",
+				bytes.len()
+			));
+		}
+
+		if let Some(out) = params
+			.output_bin
+			.as_deref()
+			.map(str::trim)
+			.filter(|s| !s.is_empty())
+		{
+			let out_path = PathBuf::from(out);
+			if let Some(parent) = out_path.parent()
+				&& let Err(e) = fs::create_dir_all(parent)
+			{
+				return tool_err(format!("failed to create {}: {e}", parent.display()));
+			}
+			if let Err(e) = fs::write(&out_path, &bytes) {
+				return tool_err(format!("failed to write {}: {e}", out_path.display()));
+			}
+		}
+
+		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		let _ = budget.push_line(&format!(
+			"AWBP v1: {} route(s), {} bytes total (gzip={gzip})",
+			entries.len(),
+			bytes.len()
+		));
+		for e in &entries {
+			if !budget.push_line(&format!(
+				"- {} | {} | {} | offset=0x{:X} | len={} B | crc32=0x{:08X}",
+				e.route,
+				e.content_type.label(),
+				e.encoding.label(),
+				e.data_offset,
+				e.data_len,
+				e.crc32
+			)) {
+				break;
+			}
+		}
+		ok_text(budget.finish(None))
+	}
+
+	#[tool(description = "Inspect and CRC-validate an existing AWBP v1 web asset pack file.")]
+	async fn sdk_inspect_web_pack(
+		&self,
+		Parameters(params): Parameters<InspectWebPackParams>,
+	) -> CallToolResult {
+		let path = PathBuf::from(params.bin_path.trim());
+		let bytes = match fs::read(&path) {
+			Ok(b) => b,
+			Err(e) => return tool_err(format!("failed to read {}: {e}", path.display())),
+		};
+		let entries = match inspect_web_pack(&bytes) {
+			Ok(e) => e,
+			Err(e) => return tool_err(e),
+		};
+
+		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		let _ = budget.push_line(&format!(
+			"{}: valid AWBP v1 ({} route(s), {} bytes)",
+			path.display(),
+			entries.len(),
+			bytes.len()
+		));
+		for e in &entries {
+			if !budget.push_line(&format!(
+				"- {} | {} | {} | offset=0x{:X} | len={} B | crc32=0x{:08X}",
+				e.route,
+				e.content_type.label(),
+				e.encoding.label(),
+				e.data_offset,
+				e.data_len,
+				e.crc32
 			)) {
 				break;
 			}

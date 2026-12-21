@@ -230,6 +230,18 @@ pub fn validate_partitions(
 					format_bytes(wc.size)
 				),
 			}),
+			Some(wc)
+				if wc
+					.flags
+					.split(':')
+					.any(|f| f.trim().eq_ignore_ascii_case("readonly")) =>
+			{
+				findings.push(PartitionFinding {
+					level: "error",
+					code: "WIFI_CRED_READONLY",
+					detail: "'wifi_cred' must not be marked readonly".to_owned(),
+				});
+			}
 			Some(_) => {}
 		}
 	}
