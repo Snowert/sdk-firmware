@@ -1,0 +1,23 @@
+[package]
+name = "sdk-sandbox-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Token-efficient MCP server for off-device host simulation of hardware-agnostic sdk-firmware modules"
+
+[[bin]]
+name = "sdk-sandbox-mcp"
+path = "src/main.rs"
+
+[dependencies]
+sdk-mcp-core.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
