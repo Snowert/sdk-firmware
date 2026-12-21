@@ -19,12 +19,10 @@ impl<const MAX_ASSETS: usize> AssetIndex<MAX_ASSETS> {
 	pub fn load(storage: &mut impl AssetStorage) -> Result<Self, AssetError> {
 		let mut header = [0_u8; HEADER_SIZE];
 		storage.read_into(0, &mut header)?;
-		if header[..4] != MAGIC
-			|| u16::from_le_bytes(header[4..6].try_into().expect("header version")) != VERSION
-		{
+		if header[..4] != MAGIC || u16::from_le_bytes([header[4], header[5]]) != VERSION {
 			return Err(AssetError::Corrupted);
 		}
-		let count = u16::from_le_bytes(header[6..8].try_into().expect("entry count")) as usize;
+		let count = u16::from_le_bytes([header[6], header[7]]) as usize;
 		if count > MAX_ASSETS
 			|| HEADER_SIZE
 				.checked_add(count.saturating_mul(ENTRY_SIZE))
@@ -90,11 +88,9 @@ fn parse_entry(bytes: &[u8; ENTRY_SIZE]) -> Result<AssetTableEntry, AssetError> 
 		_ => Residency::Resident,
 	};
 	Ok(AssetTableEntry {
-		id: AssetId(u32::from_le_bytes(
-			bytes[0..4].try_into().expect("asset id"),
-		)),
-		offset: u32::from_le_bytes(bytes[4..8].try_into().expect("asset offset")),
-		length: u32::from_le_bytes(bytes[8..12].try_into().expect("asset length")),
+		id: AssetId(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])),
+		offset: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+		length: u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
 		format,
 		residency,
 	})

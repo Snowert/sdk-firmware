@@ -140,7 +140,7 @@ pub fn parse_manifest(text: &str) -> Result<SdkManifest, CoreError> {
 	let mut features = BTreeMap::new();
 	for (k, v) in raw.features {
 		if SdkManifest::is_chip_feature(&k) {
-			chips.push(k.clone());
+			chips.push(k.as_str().to_owned());
 		}
 		features.insert(k, v);
 	}
@@ -155,7 +155,7 @@ pub fn parse_manifest(text: &str) -> Result<SdkManifest, CoreError> {
 				.and_then(toml::Value::as_bool)
 				.unwrap_or(false)
 		})
-		.map(|(name, _)| name.clone())
+		.map(|(name, _)| name.as_str().to_owned())
 		.collect();
 
 	let esp_hal_rev = raw

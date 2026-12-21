@@ -109,25 +109,27 @@ pub async fn read_request(
 
 		// Parse only the ASCII header block; the body may contain arbitrary
 		// bytes. Content-Length determines the request completion boundary.
-		if body_end.is_none() {
-			if let Some(separator) = find_header_end(&buffer[..length]) {
-				let header_text = match core::str::from_utf8(&buffer[..separator]) {
-					Ok(headers) if headers.is_ascii() => headers,
-					_ => return Err(RequestError::Invalid),
-				};
-				let content_length = match parse_content_length(header_text) {
-					Ok(content_length) => content_length.unwrap_or(0),
-					Err(()) => return Err(RequestError::Invalid),
-				};
-				if separator + 4 + content_length > buffer.len() {
-					return Err(RequestError::TooLarge);
-				}
-				body_end = Some(separator + 4 + content_length);
+		if body_end.is_none()
+			&& let Some(separator) = find_header_end(&buffer[..length])
+		{
+			let header_text = match core::str::from_utf8(&buffer[..separator]) {
+				Ok(headers) if headers.is_ascii() => headers,
+				_ => return Err(RequestError::Invalid),
+			};
+			let content_length = match parse_content_length(header_text) {
+				Ok(content_length) => content_length.unwrap_or(0),
+				Err(()) => return Err(RequestError::Invalid),
+			};
+			if separator + 4 + content_length > buffer.len() {
+				return Err(RequestError::TooLarge);
 			}
+			body_end = Some(separator + 4 + content_length);
 		}
 
-		if body_end.is_some_and(|end| length >= end) {
-			return Ok(body_end.expect("body end was checked"));
+		if let Some(end) = body_end
+			&& length >= end
+		{
+			return Ok(end);
 		}
 	}
 

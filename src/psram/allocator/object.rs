@@ -147,8 +147,9 @@ impl ObjectPool {
 	}
 }
 
+// SAFETY: caller (`ObjectPool::free`) guarantees `ptr` addresses a live,
+// not-yet-dropped `T`.
 unsafe fn drop_as<T>(ptr: *mut u8) {
-	// SAFETY: caller (`ObjectPool::free`) guarantees `ptr` addresses a live,
-	// not-yet-dropped `T`.
+	// SAFETY: same invariant as the `unsafe fn` precondition above.
 	unsafe { core::ptr::drop_in_place(ptr.cast::<T>()) };
 }

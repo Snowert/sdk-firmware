@@ -97,13 +97,44 @@ pub async fn run_clippy(
 		.map_err(|e| format!("failed to spawn cargo clippy: {e}"))?;
 
 	let stdout = String::from_utf8_lossy(&output.stdout);
-	let diagnostics = parse_clippy_json(&stdout);
+	let mut diagnostics = parse_clippy_json(&stdout);
 
 	if !output.status.success() && diagnostics.is_empty() {
 		let stderr = String::from_utf8_lossy(&output.stderr);
 		let tail: Vec<&str> = stderr.lines().rev().take(6).collect();
 		let summary = tail.into_iter().rev().collect::<Vec<_>>().join(" | ");
 		return Err(format!("cargo clippy failed: {summary}"));
+	}
+
+	if is_sdk_repo && project_root.join("mcp").join("Cargo.toml").is_file() {
+		let mcp_dir = project_root.join("mcp");
+		let mcp_out = Command::new("cargo")
+			.current_dir(&mcp_dir)
+			.args([
+				"clippy",
+				"--workspace",
+				"--all-targets",
+				"--message-format=json",
+				"--",
+				"-D",
+				"warnings",
+			])
+			.output()
+			.await
+			.map_err(|e| format!("failed to spawn cargo clippy in mcp/: {e}"))?;
+		let mcp_stdout = String::from_utf8_lossy(&mcp_out.stdout);
+		for mut d in parse_clippy_json(&mcp_stdout) {
+			if !d.file.starts_with("mcp/") {
+				d.file = format!("mcp/{}", d.file);
+			}
+			diagnostics.push(d);
+		}
+		if !mcp_out.status.success() && diagnostics.is_empty() {
+			let stderr = String::from_utf8_lossy(&mcp_out.stderr);
+			let tail: Vec<&str> = stderr.lines().rev().take(6).collect();
+			let summary = tail.into_iter().rev().collect::<Vec<_>>().join(" | ");
+			return Err(format!("cargo clippy in mcp/ failed: {summary}"));
+		}
 	}
 
 	Ok(diagnostics)

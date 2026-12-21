@@ -157,9 +157,9 @@ impl SearchIndex {
 				let entry = &index.entries[id];
 				SearchHit {
 					kind: entry.kind,
-					doc_key: entry.doc_key.clone(),
-					title: entry.title.clone(),
-					rel_path: entry.rel_path.clone(),
+					doc_key: entry.doc_key.as_str().to_owned(),
+					title: entry.title.as_str().to_owned(),
+					rel_path: entry.rel_path.as_str().to_owned(),
 					snippet: extract_snippet(&entry.body, &query_terms, 180),
 				}
 			})
@@ -213,10 +213,10 @@ fn build_index(snap: &SdkSnapshot) -> BuiltIndex {
 			let tokens = tokenize(&format!("{} {} {}", doc.key, sec.heading, body));
 			entries.push(IndexEntry {
 				kind: EntryKind::DocSection,
-				doc_key: doc.key.clone(),
-				top_module: doc.top_module.clone(),
-				title: sec.heading.clone(),
-				rel_path: doc.rel_path.clone(),
+				doc_key: doc.key.as_str().to_owned(),
+				top_module: doc.top_module.as_str().to_owned(),
+				title: sec.heading.as_str().to_owned(),
+				rel_path: doc.rel_path.as_str().to_owned(),
 				body,
 				len: tokens.len(),
 			});
@@ -229,7 +229,7 @@ fn build_index(snap: &SdkSnapshot) -> BuiltIndex {
 			.iter()
 			.map(|v| {
 				if v.doc.is_empty() {
-					v.name.clone()
+					v.name.as_str().to_owned()
 				} else {
 					format!("{}: {}", v.name, v.doc)
 				}
@@ -244,10 +244,10 @@ fn build_index(snap: &SdkSnapshot) -> BuiltIndex {
 		let tokens = tokenize(&format!("{} {} {}", err.top_module, err.name, body));
 		entries.push(IndexEntry {
 			kind: EntryKind::ErrorEnum,
-			doc_key: err.top_module.clone(),
-			top_module: err.top_module.clone(),
-			title: err.name.clone(),
-			rel_path: err.rel_path.clone(),
+			doc_key: err.top_module.as_str().to_owned(),
+			top_module: err.top_module.as_str().to_owned(),
+			title: err.name.as_str().to_owned(),
+			rel_path: err.rel_path.as_str().to_owned(),
 			body,
 			len: tokens.len(),
 		});
@@ -291,8 +291,6 @@ fn tokenize(text: &str) -> Vec<String> {
 		if is_stop_word(&lower) {
 			continue;
 		}
-		out.push(lower.clone());
-		// Also index snake_case / kebab parts so `wifi_cred` matches `wifi`.
 		if lower.contains('_') {
 			for sub in lower.split('_') {
 				if sub.len() >= 2 && !is_stop_word(sub) {
@@ -300,6 +298,7 @@ fn tokenize(text: &str) -> Vec<String> {
 				}
 			}
 		}
+		out.push(lower);
 	}
 	out
 }

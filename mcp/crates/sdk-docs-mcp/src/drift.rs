@@ -63,7 +63,7 @@ pub fn check_drift(snap: &SdkSnapshot, scope: DriftScope) -> Vec<DriftFinding> {
 			if !snap.manifest.features.contains_key(feat) {
 				findings.push(DriftFinding {
 					code: "FEAT_GHOST",
-					target: feat.clone(),
+					target: feat.to_owned(),
 					detail: "in README Features table, missing from Cargo.toml".to_string(),
 				});
 			}
@@ -72,7 +72,7 @@ pub fn check_drift(snap: &SdkSnapshot, scope: DriftScope) -> Vec<DriftFinding> {
 			if !snap.readme.contains(chip) {
 				findings.push(DriftFinding {
 					code: "CHIP_UNDOC",
-					target: chip.clone(),
+					target: chip.to_owned(),
 					detail: "in Cargo.toml, not mentioned in README".to_string(),
 				});
 			}
@@ -99,7 +99,7 @@ pub fn check_drift(snap: &SdkSnapshot, scope: DriftScope) -> Vec<DriftFinding> {
 				.join(&doc.rel_path)
 				.parent()
 				.map(Path::to_path_buf)
-				.unwrap_or_else(|| snap.root.clone());
+				.unwrap_or_else(|| snap.root.to_path_buf());
 			for link in extract_relative_md_links(&doc.raw) {
 				let path_part = link.split('#').next().unwrap_or(&link);
 				if path_part.is_empty() {
@@ -109,7 +109,7 @@ pub fn check_drift(snap: &SdkSnapshot, scope: DriftScope) -> Vec<DriftFinding> {
 				if !resolved.exists() {
 					findings.push(DriftFinding {
 						code: "LINK_BROKEN",
-						target: doc.rel_path.clone(),
+						target: doc.rel_path.as_str().to_owned(),
 						detail: format!("broken link -> {link}"),
 					});
 				}

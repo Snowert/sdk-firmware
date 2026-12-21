@@ -121,7 +121,7 @@ impl StringPool {
 		let bytes = self.as_bytes(arena, handle)?;
 		// `push_str` only ever appends whole `&str` fragments, so their
 		// concatenation is always valid UTF-8.
-		Ok(str::from_utf8(bytes).expect("StringPool only ever pushes whole &str fragments"))
+		str::from_utf8(bytes).map_err(|_| PoolError::InvalidHandle)
 	}
 
 	/// Releases `handle`'s storage back to `arena`.

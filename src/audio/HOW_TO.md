@@ -59,7 +59,7 @@ polling:
 ```rust,ignore
 use esp_hal::i2s::master::I2s;
 use sdk_firmware::audio::{
-    i2s::{play_mp3, tdm_config},
+    i2s::{Mp3Stream, play_mp3, tdm_config},
     mp3::{Mp3Decoder, PlaybackMode, MAX_PCM_BYTES, MAX_PCM_SAMPLES},
     volume::Volume,
 };
@@ -79,8 +79,10 @@ let mut volume = Volume::new(40);
 let mut pcm_frame = [0; MAX_PCM_BYTES];
 let report = play_mp3(
     tx,
-  &mut decoder,
-  &mut scratch,
+    Mp3Stream {
+        decoder: &mut decoder,
+        scratch: &mut scratch,
+    },
     PlaybackMode::Once,
     &mut volume,
     &mut pcm_frame,

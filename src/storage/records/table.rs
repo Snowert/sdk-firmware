@@ -169,10 +169,10 @@ impl<'a, 'd> RecordTable<'a, 'd> {
 		for index in 0..self.capacity() {
 			let offset = (index * ENTRY_SIZE) as u32;
 			self.partition.read(offset, &mut entry)?;
-			if let Some((stored_id, deleted)) = decode_entry(&entry) {
-				if stored_id == id {
-					latest = Some((offset, deleted));
-				}
+			if let Some((stored_id, deleted)) = decode_entry(&entry)
+				&& stored_id == id
+			{
+				latest = Some((offset, deleted));
 			}
 		}
 		Ok(latest)

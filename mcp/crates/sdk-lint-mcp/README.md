@@ -64,8 +64,8 @@ Both `Arc::clone(&x)` (a path call, not a `.clone()` method call) and `my_arc.cl
 
 | Tool | Purpose |
 | :--- | :--- |
-| `sdk_lint` | Runs dynamic `rules.toml` checks (~5 ms, no compilation). Supports `path`, `rules`, `min_severity`, `offset`, `max_chars`. |
-| `sdk_clippy` | Runs `cargo clippy --message-format=json` with automatic `sdk-firmware` (`+esp`, `-Z build-std=core,alloc`) or consumer flags; deduplicates and strips build noise. Supports `offset`, `max_chars`. |
+| `sdk_lint` | Runs dynamic `rules.toml` checks and `cargo clippy` together by default (`with_clippy = true`). Supports `path`, `rules`, `min_severity`, `with_clippy`, `features`, `chip`, `offset`, `max_chars`. |
+| `sdk_clippy` | Runs only `cargo clippy --message-format=json` with automatic `sdk-firmware` (`+esp`, `-Z build-std=core,alloc`) or consumer flags; deduplicates and strips build noise. Supports `offset`, `max_chars`. |
 | `sdk_list_rules` | Lists currently active rules from the resolved `rules.toml`. |
 
 ## CLI Mode (`--check`)

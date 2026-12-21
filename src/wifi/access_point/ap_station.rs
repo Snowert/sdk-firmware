@@ -130,7 +130,7 @@ pub fn start_ap_station_with_hostname(
 		ap_resources,
 		config.ap.seed,
 	);
-	let station_seed = config.ap.seed ^ 0x5354_4154_494f_4e;
+	let station_seed = config.ap.seed ^ 0x0053_5441_5449_4f4e;
 	let mut dhcp_config = embassy_net::DhcpConfig::default();
 	dhcp_config.hostname = station_hostname
 		.map(|hostname| hostname.try_into().map_err(|_| ApError::InvalidHostname))

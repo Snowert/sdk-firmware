@@ -70,16 +70,23 @@ pub enum ProbeOutcome {
 /// First boot: a small raw write/read smoke test, then a reset. Second boot: a
 /// fixed-size arena is allocated in PSRAM, filled, sorted, and validated.
 pub fn run(psram: PSRAM<'static>, rtc_timer: RTC_TIMER<'static>) -> Option<ProbeOutcome> {
+	// SAFETY: single-core boot-time volatile read of persistent RTC fast state.
 	let previous_probe = unsafe { core::ptr::read_volatile(&raw const RAW_PROBE_STATE) };
 	if previous_probe == 3 {
+		// SAFETY: single-core boot-time volatile reset of persistent RTC fast
+		// state.
 		unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 0) };
 		return Some(ProbeOutcome::InterruptedDuringSort);
 	}
 	if previous_probe == 4 {
+		// SAFETY: single-core boot-time volatile reset of persistent RTC fast
+		// state.
 		unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 0) };
 		return Some(ProbeOutcome::SortConfirmed);
 	}
 	if previous_probe == 5 {
+		// SAFETY: single-core boot-time volatile reset of persistent RTC fast
+		// state.
 		unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 0) };
 		return Some(ProbeOutcome::Failed);
 	}
@@ -127,10 +134,14 @@ pub fn run(psram: PSRAM<'static>, rtc_timer: RTC_TIMER<'static>) -> Option<Probe
 
 #[esp_hal::ram]
 fn raw_probe_then_reset(start: *mut u8) -> ! {
+	// SAFETY: single-core IRAM probe sets RTC fast marker before PSRAM access.
 	unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 2) };
 	let ptr = start.cast::<u32>();
+	// SAFETY: `start` is the mapped PSRAM base and holds at least 4 bytes.
 	unsafe { core::ptr::write_volatile(ptr, 0xA5A5_A5A5) };
+	// SAFETY: reads back the word just written at `ptr`.
 	let read_back = unsafe { core::ptr::read_volatile(ptr) };
+	// SAFETY: single-core IRAM probe records outcome in RTC fast memory.
 	unsafe {
 		core::ptr::write_volatile(
 			&raw mut RAW_PROBE_STATE,
@@ -142,10 +153,12 @@ fn raw_probe_then_reset(start: *mut u8) -> ! {
 
 #[esp_hal::ram]
 fn psram_sort_then_reset(start: *mut u8) -> ! {
+	// SAFETY: single-core IRAM probe marks sort phase in RTC fast memory.
 	unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, 3) };
 	let data = start.cast::<u32>();
 	let mut index = 0;
 	while index < ARRAY_LEN {
+		// SAFETY: `run()` verified `size >= ARRAY_LEN * size_of::<u32>()`.
 		unsafe { core::ptr::write_volatile(data.add(index), (ARRAY_LEN - index) as u32) };
 		index += 1;
 	}
@@ -154,9 +167,15 @@ fn psram_sort_then_reset(start: *mut u8) -> ! {
 	while end > 1 {
 		let mut index = 0;
 		while index + 1 < end {
+			// SAFETY: `index + 1 < end <= ARRAY_LEN`, within the checked PSRAM
+			// slice.
 			let left = unsafe { core::ptr::read_volatile(data.add(index)) };
+			// SAFETY: `index + 1 < end <= ARRAY_LEN`, within the checked PSRAM
+			// slice.
 			let right = unsafe { core::ptr::read_volatile(data.add(index + 1)) };
 			if left > right {
+				// SAFETY: `index` and `index + 1` are distinct offsets within
+				// `ARRAY_LEN`.
 				unsafe {
 					core::ptr::write_volatile(data.add(index), right);
 					core::ptr::write_volatile(data.add(index + 1), left);
@@ -170,7 +189,9 @@ fn psram_sort_then_reset(start: *mut u8) -> ! {
 	let mut sorted = true;
 	let mut index = 1;
 	while index < ARRAY_LEN {
+		// SAFETY: `1 <= index < ARRAY_LEN`, both offsets are within bounds.
 		let previous = unsafe { core::ptr::read_volatile(data.add(index - 1)) };
+		// SAFETY: `index < ARRAY_LEN`, within bounds.
 		let current = unsafe { core::ptr::read_volatile(data.add(index)) };
 		if previous > current {
 			sorted = false;
@@ -178,6 +199,8 @@ fn psram_sort_then_reset(start: *mut u8) -> ! {
 		}
 		index += 1;
 	}
+	// SAFETY: single-core IRAM probe records final sort result in RTC fast
+	// memory.
 	unsafe { core::ptr::write_volatile(&raw mut RAW_PROBE_STATE, if sorted { 4 } else { 5 }) };
 	esp_hal::rom::software_reset()
 }

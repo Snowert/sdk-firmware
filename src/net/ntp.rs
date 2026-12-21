@@ -104,8 +104,8 @@ pub fn parse_response(
 		return Err(NtpError::InvalidResponse);
 	}
 
-	let seconds_low = u32::from_be_bytes(packet[40..44].try_into().unwrap()) as u64;
-	let fraction = u32::from_be_bytes(packet[44..48].try_into().unwrap()) as u64;
+	let seconds_low = u32::from_be_bytes([packet[40], packet[41], packet[42], packet[43]]) as u64;
+	let fraction = u32::from_be_bytes([packet[44], packet[45], packet[46], packet[47]]) as u64;
 	let reference_ntp = reference_unix_seconds
 		.checked_add(NTP_UNIX_EPOCH_OFFSET)
 		.ok_or(NtpError::InvalidResponse)?;

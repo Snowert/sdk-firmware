@@ -1,0 +1,5 @@
+# Sub-workspace overrides for the host `std` MCP tools.
+# Automatically merged on top of rules.toml both from sdk-firmware/ and from mcp/.
+
+[overrides."no-raw-println"]
+enabled = false

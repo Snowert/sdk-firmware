@@ -43,6 +43,16 @@ pub struct LintParams {
 	/// Minimum severity (`info`, `warning`, `error`; default `info`).
 	#[schemars(description = "Min severity: 'info' (default), 'warning', 'error'")]
 	pub min_severity: Option<String>,
+	/// Run `cargo clippy` alongside `rules.toml` (default `true`).
+	#[schemars(description = "Run cargo clippy too (default true)")]
+	pub with_clippy: Option<bool>,
+	/// Optional Cargo features for Clippy (for `sdk-firmware`, defaults to
+	/// `all`).
+	#[schemars(description = "Optional Cargo features for Clippy")]
+	pub features: Option<String>,
+	/// Chip feature when linting `sdk-firmware` (defaults to `chip-esp32s3`).
+	#[schemars(description = "Chip feature for sdk-firmware (default 'chip-esp32s3')")]
+	pub chip: Option<String>,
 	/// Item offset for pagination when results exceed `max_chars` (default 0).
 	#[schemars(description = "Optional item offset for pagination (default 0)")]
 	pub offset: Option<usize>,
@@ -95,7 +105,7 @@ pub struct SdkLintServer {
 impl SdkLintServer {
 	/// Creates a new lint server bound to `sdk_root`.
 	pub fn new(sdk_root: PathBuf, rules_path: Option<PathBuf>) -> Self {
-		let rules = Arc::new(RuleStore::new(rules_path, sdk_root.clone()));
+		let rules = Arc::new(RuleStore::new(rules_path, sdk_root.to_path_buf()));
 		Self {
 			sdk_root,
 			rules,
@@ -109,7 +119,7 @@ impl SdkLintServer {
 	) -> Result<(PathBuf, bool), CallToolResult> {
 		let root = match project_path {
 			Some(p) if !p.trim().is_empty() => PathBuf::from(p.trim()),
-			_ => self.sdk_root.clone(),
+			_ => self.sdk_root.to_path_buf(),
 		};
 		let cargo = root.join("Cargo.toml");
 		if !cargo.is_file() {
@@ -126,9 +136,10 @@ impl SdkLintServer {
 
 #[tool_router]
 impl SdkLintServer {
-	/// Runs dynamic `rules.toml` AST/text checks without invoking cargo/rustc.
+	/// Runs dynamic `rules.toml` AST/text checks and (by default) `cargo
+	/// clippy`.
 	#[tool(
-		description = "Run dynamic rules.toml AST lints (no compile, ~5ms) with optional pagination."
+		description = "Run dynamic rules.toml lints and cargo clippy (default with_clippy=true) with compact grouped output."
 	)]
 	async fn sdk_lint(&self, Parameters(params): Parameters<LintParams>) -> CallToolResult {
 		let (project_root, is_sdk) = match self.resolve_project(params.project_path.as_deref()) {
@@ -167,25 +178,62 @@ impl SdkLintServer {
 			.into_iter()
 			.filter(|f| f.severity >= min_sev)
 			.collect();
-		if filtered.is_empty() {
-			return ok_text(format!("OK: 0 findings (rules: {})", ruleset.source));
+		let with_clippy = params.with_clippy.unwrap_or(true);
+		let clippy_diags = if with_clippy {
+			match run_clippy(
+				&project_root,
+				is_sdk,
+				params.features.as_deref(),
+				params.chip.as_deref(),
+			)
+			.await
+			{
+				Ok(d) => d,
+				Err(e) => return tool_err(e),
+			}
+		} else {
+			Vec::new()
+		};
+
+		if filtered.is_empty() && clippy_diags.is_empty() {
+			return if with_clippy {
+				ok_text(format!(
+					"OK: 0 findings, 0 clippy diagnostics (rules: {})",
+					ruleset.source
+				))
+			} else {
+				ok_text(format!("OK: 0 findings (rules: {})", ruleset.source))
+			};
 		}
 
 		let total_findings = filtered.len();
-		let grouped = group_findings(&filtered);
-		let total = grouped.len();
+		let mut items = group_findings(&filtered);
+		let total_clippy = clippy_diags.len();
+		if with_clippy {
+			items.extend(group_clippy(&clippy_diags));
+		}
+
+		let total = items.len();
 		let offset = params.offset.unwrap_or(0);
 		if offset >= total {
 			return tool_err(format!("offset {offset} >= total groups ({total})"));
 		}
 
 		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
-		let _ = budget.push_line(&format!(
-			"lint: {total_findings} finding(s) in {total} group(s) from {} [offset={offset}]",
-			ruleset.source
-		));
+		let header = if with_clippy {
+			format!(
+				"lint: {total_findings} finding(s), clippy: {total_clippy} diagnostic(s) in {total} group(s) from {} [offset={offset}]",
+				ruleset.source
+			)
+		} else {
+			format!(
+				"lint: {total_findings} finding(s) in {total} group(s) from {} [offset={offset}]",
+				ruleset.source
+			)
+		};
+		let _ = budget.push_line(&header);
 		let mut shown = 0usize;
-		for line in grouped.iter().skip(offset) {
+		for line in items.iter().skip(offset) {
 			if !budget.push_line(line) {
 				break;
 			}

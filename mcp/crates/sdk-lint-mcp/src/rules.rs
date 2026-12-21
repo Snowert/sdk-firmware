@@ -3,6 +3,7 @@
 use sdk_mcp_core::CoreError;
 use serde::Deserialize;
 use std::{
+	collections::BTreeMap,
 	fs,
 	path::{Path, PathBuf},
 	sync::{Arc, RwLock},
@@ -133,10 +134,23 @@ const fn default_true() -> bool {
 	true
 }
 
+/// Per-rule override inside a project or sub-workspace `.sdk-lint.toml`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct RuleOverride {
+	/// Set to `false` to disable a base rule in this scope.
+	#[serde(default)]
+	pub enabled: Option<bool>,
+	/// Override severity (`info`, `warning`, `error`).
+	#[serde(default)]
+	pub severity: Option<Severity>,
+}
+
 #[derive(Deserialize)]
 struct RulesFile {
 	#[serde(default)]
 	rules: Vec<LintRule>,
+	#[serde(default)]
+	overrides: BTreeMap<String, RuleOverride>,
 }
 
 /// Loaded ruleset paired with its origin label.
@@ -146,6 +160,19 @@ pub struct Ruleset {
 	pub source: String,
 	/// Parsed rules in declaration order.
 	pub rules: Vec<LintRule>,
+	/// Optional per-rule overrides declared at this scope.
+	pub overrides: BTreeMap<String, RuleOverride>,
+}
+
+/// A sub-directory `.sdk-lint.toml` scoped to files under `prefix`.
+#[derive(Debug, Clone)]
+pub struct ScopedOverride {
+	/// Unix relative path prefix ending with `/` (e.g. `"mcp/"`).
+	pub prefix: String,
+	/// Overrides to apply to rules under `prefix`.
+	pub overrides: BTreeMap<String, RuleOverride>,
+	/// Extra rules active only under `prefix`.
+	pub extra_rules: Vec<LintRule>,
 }
 
 /// Caches the active [`Ruleset`] and reloads automatically on file edit.
@@ -209,12 +236,40 @@ impl RuleStore {
 					.to_string()
 					.trim_start_matches(r"\\?\")
 					.to_string();
-				parse_rules_toml(&raw, clean)?
+				let mut parsed = parse_rules_toml(&raw, clean)?;
+				if path.file_name().and_then(|n| n.to_str()) == Some(".sdk-lint.toml")
+					&& !parsed.overrides.is_empty()
+				{
+					let base = self.load_base_ruleset()?;
+					parsed = merge_base_with_override(base, parsed);
+				}
+				parsed
 			}
-			None => parse_rules_toml(DEFAULT_RULES_TOML, "embedded:default".to_string())?,
+			None => self.load_base_ruleset()?,
 		});
 		*guard = Some((current_stamp, Arc::clone(&ruleset)));
 		Ok(ruleset)
+	}
+
+	fn load_base_ruleset(&self) -> Result<Ruleset, CoreError> {
+		let sdk_rules = self
+			.sdk_root
+			.join("mcp")
+			.join("crates")
+			.join("sdk-lint-mcp")
+			.join("rules.toml");
+		if sdk_rules.is_file() {
+			let raw = fs::read_to_string(&sdk_rules)
+				.map_err(|e| CoreError::io(sdk_rules.display().to_string(), e))?;
+			let clean = sdk_rules
+				.display()
+				.to_string()
+				.trim_start_matches(r"\\?\")
+				.to_string();
+			parse_rules_toml(&raw, clean)
+		} else {
+			parse_rules_toml(DEFAULT_RULES_TOML, "embedded:default".to_string())
+		}
 	}
 
 	fn resolve_candidate(
@@ -226,7 +281,7 @@ impl RuleStore {
 			return Some(p.to_path_buf());
 		}
 		if let Some(ref p) = self.explicit_path {
-			return Some(p.clone());
+			return Some(p.to_path_buf());
 		}
 		let project_local = project_root.join(".sdk-lint.toml");
 		if project_local.is_file() {
@@ -259,7 +314,64 @@ pub fn parse_rules_toml(raw: &str, source: String) -> Result<Ruleset, CoreError>
 	Ok(Ruleset {
 		source,
 		rules: parsed.rules,
+		overrides: parsed.overrides,
 	})
+}
+
+/// Applies `overlay` overrides and extra rules on top of `base`.
+pub fn merge_base_with_override(mut base: Ruleset, overlay: Ruleset) -> Ruleset {
+	base.rules.retain(|r| {
+		overlay
+			.overrides
+			.get(&r.id)
+			.and_then(|o| o.enabled)
+			.unwrap_or(true)
+	});
+	for rule in &mut base.rules {
+		if let Some(ov) = overlay.overrides.get(&rule.id)
+			&& let Some(sev) = ov.severity
+		{
+			rule.severity = sev;
+		}
+	}
+	for extra in overlay.rules {
+		if let Some(pos) = base.rules.iter().position(|r| r.id == extra.id) {
+			base.rules[pos] = extra;
+		} else {
+			base.rules.push(extra);
+		}
+	}
+	base.source = format!("{} + {}", base.source, overlay.source);
+	base
+}
+
+/// Discovers `.sdk-lint.toml` files inside sub-directories of `project_root`.
+pub fn collect_scoped_overrides(project_root: &Path) -> Result<Vec<ScopedOverride>, CoreError> {
+	let mut files = Vec::new();
+	sdk_mcp_core::collect_files(
+		project_root,
+		&|p| p.file_name().and_then(|n| n.to_str()) == Some(".sdk-lint.toml"),
+		&mut files,
+	)?;
+	let mut out = Vec::new();
+	for path in files {
+		let Some(parent) = path.parent() else {
+			continue;
+		};
+		if parent == project_root {
+			continue;
+		}
+		let prefix = format!("{}/", sdk_mcp_core::rel_unix_path(project_root, parent));
+		let raw =
+			fs::read_to_string(&path).map_err(|e| CoreError::io(path.display().to_string(), e))?;
+		let parsed = parse_rules_toml(&raw, path.display().to_string())?;
+		out.push(ScopedOverride {
+			prefix,
+			overrides: parsed.overrides,
+			extra_rules: parsed.rules,
+		});
+	}
+	Ok(out)
 }
 
 fn read_stamp(path: &Path) -> Option<Stamp> {

@@ -517,8 +517,8 @@ impl ServerHandler for SdkDocsServer {
 			.docs
 			.iter()
 			.map(|doc| {
-				Resource::new(format!("sdk://docs/{}", doc.key), doc.key.clone())
-					.with_title(doc.title.clone())
+				Resource::new(format!("sdk://docs/{}", doc.key), doc.key.as_str())
+					.with_title(doc.title.as_str())
 					.with_mime_type("text/markdown")
 			})
 			.collect();
@@ -546,7 +546,7 @@ impl ServerHandler for SdkDocsServer {
 				None,
 			));
 		};
-		let content = ResourceContents::text(doc.raw.clone(), request.uri);
+		let content = ResourceContents::text(doc.raw.as_str(), request.uri);
 		let result = ReadResourceResult::new(vec![content])
 			.with_ttl_ms(RESOURCE_TTL_MS)
 			.with_cache_scope(CacheScope::Public);

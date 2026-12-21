@@ -1,6 +1,8 @@
 //! Fast `syn`-based AST rule evaluator for dynamic SDK and project rules.
 
-use crate::rules::{LintRule, RuleKind, Ruleset, Severity, TargetScope};
+use crate::rules::{
+	LintRule, RuleKind, Ruleset, ScopedOverride, Severity, TargetScope, collect_scoped_overrides,
+};
 use sdk_mcp_core::{CoreError, collect_files, rel_unix_path};
 use std::{
 	fs,
@@ -55,37 +57,42 @@ pub fn run_rules(
 		return Ok(Vec::new());
 	}
 
-	let scan_root = match subpath {
-		Some(p) if p.is_absolute() => p.to_path_buf(),
-		Some(p) => project_root.join(p),
-		None => project_root.join("src"),
-	};
-
 	let mut files: Vec<PathBuf> = Vec::new();
-	if scan_root.is_file() {
-		files.push(scan_root);
+	if let Some(sub) = subpath {
+		let scan_root = if sub.is_absolute() {
+			sub.to_path_buf()
+		} else {
+			project_root.join(sub)
+		};
+		if scan_root.is_file() {
+			files.push(scan_root);
+		} else {
+			collect_files(
+				&scan_root,
+				&|p| p.extension().and_then(|e| e.to_str()) == Some("rs"),
+				&mut files,
+			)?;
+		}
 	} else {
 		collect_files(
-			&scan_root,
+			project_root,
 			&|p| p.extension().and_then(|e| e.to_str()) == Some("rs"),
 			&mut files,
 		)?;
 	}
 
+	let scoped = collect_scoped_overrides(project_root)?;
 	let mut findings = Vec::new();
 	for path in files {
 		let rel = rel_unix_path(project_root, &path);
-		let file_rules: Vec<&LintRule> = active_rules
-			.iter()
-			.copied()
-			.filter(|r| rule_applies_to_file(r, &rel))
-			.collect();
+		let file_rules = resolve_file_rules(&active_rules, &scoped, &rel, only_rule_ids);
 		if file_rules.is_empty() {
 			continue;
 		}
 		let source =
 			fs::read_to_string(&path).map_err(|e| CoreError::io(path.display().to_string(), e))?;
-		evaluate_file(&rel, &source, &file_rules, &mut findings);
+		let refs: Vec<&LintRule> = file_rules.iter().map(|c| c.as_ref()).collect();
+		evaluate_file(&rel, &source, &refs, &mut findings);
 	}
 
 	findings.sort_by(|a, b| {
@@ -96,6 +103,121 @@ pub fn run_rules(
 			.then_with(|| a.rule_id.cmp(&b.rule_id))
 	});
 	Ok(findings)
+}
+
+fn resolve_file_rules<'a>(
+	base_rules: &[&'a LintRule],
+	scoped: &'a [ScopedOverride],
+	rel: &str,
+	only_rule_ids: Option<&[String]>,
+) -> Vec<std::borrow::Cow<'a, LintRule>> {
+	let matching: Vec<&ScopedOverride> = scoped
+		.iter()
+		.filter(|s| rel.starts_with(&s.prefix))
+		.collect();
+	let mut out: Vec<std::borrow::Cow<'a, LintRule>> = base_rules
+		.iter()
+		.copied()
+		.filter(|r| rule_applies_to_file(r, rel))
+		.filter_map(|r| {
+			let mut modified: Option<LintRule> = None;
+			for ov_file in &matching {
+				if let Some(ov) = ov_file.overrides.get(&r.id) {
+					if ov.enabled == Some(false) {
+						return None;
+					}
+					if let Some(sev) = ov.severity {
+						let entry = modified.get_or_insert_with(|| LintRule {
+							id: r.id.as_str().to_owned(),
+							severity: r.severity,
+							kind: r.kind,
+							message: r.message.as_str().to_owned(),
+							target_scope: r.target_scope,
+							skip_tests: r.skip_tests,
+							include_paths: r
+								.include_paths
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							exclude_paths: r
+								.exclude_paths
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							method: r.method.as_deref().map(str::to_owned),
+							allow_receivers: r
+								.allow_receivers
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							paths: r
+								.paths
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							macros: r
+								.macros
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							arg_contains: r
+								.arg_contains
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							require_comment: r.require_comment.as_deref().map(str::to_owned),
+							patterns: r
+								.patterns
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							allow_patterns: r
+								.allow_patterns
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							types: r
+								.types
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+							forbid_arg_contains: r
+								.forbid_arg_contains
+								.iter()
+								.map(String::as_str)
+								.map(str::to_owned)
+								.collect(),
+						});
+						entry.severity = sev;
+					}
+				}
+			}
+			Some(modified.map_or(std::borrow::Cow::Borrowed(r), std::borrow::Cow::Owned))
+		})
+		.collect();
+
+	for ov_file in &matching {
+		for extra in &ov_file.extra_rules {
+			if let Some(ids) = only_rule_ids
+				&& !ids.iter().any(|id| id == &extra.id)
+			{
+				continue;
+			}
+			if rule_applies_to_file(extra, rel) {
+				out.push(std::borrow::Cow::Borrowed(extra));
+			}
+		}
+	}
+	out
 }
 
 fn rule_applies_to_file(rule: &LintRule, rel: &str) -> bool {
@@ -142,11 +264,11 @@ fn evaluate_file(rel: &str, source: &str, rules: &[&LintRule], out: &mut Vec<Lin
 						.any(|p| line.to_ascii_lowercase().contains(&p.to_ascii_lowercase()))
 				{
 					out.push(LintFinding {
-						rule_id: rule.id.clone(),
+						rule_id: rule.id.as_str().to_owned(),
 						severity: rule.severity,
 						file: rel.to_string(),
 						line: line_no,
-						message: rule.message.clone(),
+						message: rule.message.as_str().to_owned(),
 					});
 				}
 			}
@@ -195,11 +317,11 @@ impl<'a> RuleVisitor<'a> {
 			return;
 		}
 		self.out.push(LintFinding {
-			rule_id: rule.id.clone(),
+			rule_id: rule.id.as_str().to_owned(),
 			severity: rule.severity,
 			file: self.rel.to_string(),
 			line,
-			message: rule.message.clone(),
+			message: rule.message.as_str().to_owned(),
 		});
 	}
 }
@@ -270,7 +392,7 @@ impl<'ast> Visit<'ast> for RuleVisitor<'_> {
 
 	fn visit_item_use(&mut self, node: &'ast ItemUse) {
 		let mut paths = Vec::new();
-		collect_use_paths(&node.tree, String::new(), &mut paths);
+		collect_use_paths(&node.tree, "", &mut paths);
 		let line = node.span().start().line;
 		for rule in self.rules {
 			if rule.kind == RuleKind::UseInFn && self.in_fn_depth > 0 {
@@ -449,7 +571,7 @@ fn path_to_string(path: &syn::Path) -> String {
 		.join("::")
 }
 
-fn collect_use_paths(tree: &UseTree, prefix: String, out: &mut Vec<String>) {
+fn collect_use_paths(tree: &UseTree, prefix: &str, out: &mut Vec<String>) {
 	match tree {
 		UseTree::Path(p) => {
 			let next = if prefix.is_empty() {
@@ -457,7 +579,7 @@ fn collect_use_paths(tree: &UseTree, prefix: String, out: &mut Vec<String>) {
 			} else {
 				format!("{prefix}::{}", p.ident)
 			};
-			collect_use_paths(&p.tree, next, out);
+			collect_use_paths(&p.tree, &next, out);
 		}
 		UseTree::Name(n) => {
 			let full = if prefix.is_empty() {
@@ -478,7 +600,7 @@ fn collect_use_paths(tree: &UseTree, prefix: String, out: &mut Vec<String>) {
 		UseTree::Glob(_) => out.push(format!("{prefix}::*")),
 		UseTree::Group(g) => {
 			for item in &g.items {
-				collect_use_paths(item, prefix.clone(), out);
+				collect_use_paths(item, prefix, out);
 			}
 		}
 	}
@@ -541,9 +663,24 @@ fn has_test_attr(attrs: &[syn::Attribute]) -> bool {
 
 fn has_nearby_comment(lines: &[&str], line_1based: usize, marker: &str) -> bool {
 	let idx = line_1based.saturating_sub(1);
-	let start = idx.saturating_sub(1);
-	let end = idx.min(lines.len().saturating_sub(1));
-	(start..=end).any(|i| lines[i].contains(marker))
+	if lines.get(idx).is_some_and(|l| l.contains(marker)) {
+		return true;
+	}
+	// Walk upward through consecutive comment lines immediately above `unsafe`.
+	let mut cursor = idx;
+	let mut checked = 0usize;
+	while cursor > 0 && checked < 6 {
+		cursor -= 1;
+		checked += 1;
+		let trimmed = lines[cursor].trim();
+		if trimmed.contains(marker) {
+			return true;
+		}
+		if !trimmed.starts_with("//") {
+			break;
+		}
+	}
+	false
 }
 
 fn is_inline_allowed(lines: &[&str], line_1based: usize, rule_id: &str) -> bool {
@@ -574,9 +711,9 @@ fn demo(s: &String, my_arc: Arc<u8>) {
 	let _e = unsafe { 2u8 };
 }
 "#;
-		let active: Vec<&LintRule> = ruleset.rules.iter().collect();
 		let mut out = Vec::new();
-		evaluate_file("src/demo.rs", src, &active, &mut out);
+		let refs: Vec<&LintRule> = ruleset.rules.iter().collect();
+		evaluate_file("src/demo.rs", src, &refs, &mut out);
 
 		assert!(out.iter().any(|f| f.rule_id == "no-clone" && f.line == 5));
 		assert!(!out.iter().any(|f| f.rule_id == "no-clone" && f.line == 6));
@@ -601,9 +738,9 @@ fn boot(spawner: Spawner) {
 	other().expect("must flag");
 }
 "#;
-		let active: Vec<&LintRule> = ruleset.rules.iter().collect();
 		let mut out = Vec::new();
-		evaluate_file("src/main.rs", src, &active, &mut out);
+		let refs: Vec<&LintRule> = ruleset.rules.iter().collect();
+		evaluate_file("src/main.rs", src, &refs, &mut out);
 
 		assert!(
 			out.iter()
@@ -629,9 +766,9 @@ mod tests {
 	use super::*;
 }
 "#;
-		let active: Vec<&LintRule> = ruleset.rules.iter().collect();
 		let mut out = Vec::new();
-		evaluate_file("src/demo.rs", src, &active, &mut out);
+		let refs: Vec<&LintRule> = ruleset.rules.iter().collect();
+		evaluate_file("src/demo.rs", src, &refs, &mut out);
 
 		assert!(
 			!out.iter()

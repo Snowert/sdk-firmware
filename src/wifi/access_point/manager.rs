@@ -166,14 +166,14 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 		})
 	}
 
-	/// Returns a copy of current state without exposing stored credentials.
-	pub fn status(&self) -> WifiManagerStatus {
-		self.status.clone()
+	/// Borrows the current status without exposing stored credentials.
+	pub fn status(&self) -> &WifiManagerStatus {
+		&self.status
 	}
 
 	/// Loads saved credentials and connects, or leaves the device in setup
 	/// mode.
-	pub async fn connect_saved(&mut self) -> Result<Option<WifiManagerStatus>, WifiManagerError> {
+	pub async fn connect_saved(&mut self) -> Result<Option<&WifiManagerStatus>, WifiManagerError> {
 		let credentials = match self.credential_store.as_mut() {
 			Some(store) => store.load().map_err(WifiManagerError::Credentials)?,
 			None => return Ok(None),
@@ -192,7 +192,7 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 	pub async fn connect(
 		&mut self,
 		credentials: WifiCredentials,
-	) -> Result<WifiManagerStatus, WifiManagerError> {
+	) -> Result<&WifiManagerStatus, WifiManagerError> {
 		let credentials =
 			WifiCredentials::new(credentials.ssid.as_str(), credentials.password.as_str())
 				.map_err(WifiManagerError::Credentials)?;
@@ -215,7 +215,7 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 	pub async fn connect_after_persist(
 		&mut self,
 		credentials: WifiCredentials,
-	) -> Result<WifiManagerStatus, WifiManagerError> {
+	) -> Result<&WifiManagerStatus, WifiManagerError> {
 		let credentials =
 			WifiCredentials::new(credentials.ssid.as_str(), credentials.password.as_str())
 				.map_err(WifiManagerError::Credentials)?;
@@ -225,11 +225,11 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 	async fn connect_validated(
 		&mut self,
 		credentials: WifiCredentials,
-	) -> Result<WifiManagerStatus, WifiManagerError> {
-		self.status.state = WifiState::Connecting;
-		self.status.ssid = Some(credentials.ssid.clone());
-		self.status.station_address = None;
+	) -> Result<&WifiManagerStatus, WifiManagerError> {
 		let config = self.station_radio_config(&credentials)?;
+		self.status.state = WifiState::Connecting;
+		self.status.ssid = Some(credentials.ssid);
+		self.status.station_address = None;
 		if self.controller.set_config(&config).is_err() {
 			self.restore_setup_ap().await?;
 			return Err(WifiManagerError::Radio);
@@ -291,7 +291,7 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 	}
 
 	/// Erases saved credentials and restores the setup-only AP mode.
-	pub async fn reset(&mut self) -> Result<WifiManagerStatus, WifiManagerError> {
+	pub async fn reset(&mut self) -> Result<&WifiManagerStatus, WifiManagerError> {
 		self.credential_store
 			.as_mut()
 			.ok_or(WifiManagerError::StoreUnavailable)?
@@ -306,14 +306,16 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 	///
 	/// This does not modify persistent credentials. Use it only after an
 	/// external credential repository has successfully cleared them.
-	pub async fn restore_setup_only_mode(&mut self) -> Result<WifiManagerStatus, WifiManagerError> {
+	pub async fn restore_setup_only_mode(
+		&mut self,
+	) -> Result<&WifiManagerStatus, WifiManagerError> {
 		self.restore_setup_ap().await?;
 		self.status = WifiManagerStatus::new();
 		Ok(self.status())
 	}
 
 	/// Refreshes station address/state after a network event or periodic poll.
-	pub fn refresh_status(&mut self) -> WifiManagerStatus {
+	pub fn refresh_status(&mut self) -> &WifiManagerStatus {
 		if let Some(config) = self.station_stack.config_v4()
 			&& self.status.ssid.is_some()
 		{

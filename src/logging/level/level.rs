@@ -1,7 +1,7 @@
 //! Log level enum, parsing, and runtime filtering state — the model shared by
 //! every backend.
 
-use core::sync::atomic::{AtomicU8, Ordering};
+use portable_atomic::{AtomicU8, Ordering};
 
 /// Log levels accepted by firmware-defined runtime controls (e.g. an HTTP
 /// `/log` route).

@@ -342,12 +342,21 @@ pub struct PlaybackReport {
 	pub decode_stats: DecodeStats,
 }
 
+/// Borrowed MP3 decoder and caller-owned decode scratch buffer for
+/// [`play_mp3`].
+#[cfg(feature = "audio-i2s-mp3")]
+pub struct Mp3Stream<'a, 's> {
+	/// Active MP3 decoder over caller-owned source bytes.
+	pub decoder: &'s mut Mp3Decoder<'a>,
+	/// Caller-owned `MAX_PCM_SAMPLES` float scratch buffer.
+	pub scratch: &'s mut [f32],
+}
+
 /// Streams MP3 data over I2S using the shared continuous-PCM DMA engine.
 #[cfg(feature = "audio-i2s-mp3")]
 pub async fn play_mp3<'d, 'a, 's, P, R>(
 	tx: I2sTx<'d, Async>,
-	decoder: &'s mut Mp3Decoder<'a>,
-	scratch: &'s mut [f32],
+	mp3: Mp3Stream<'a, 's>,
 	mode: PlaybackMode,
 	volume: &mut Volume,
 	pcm_frame: &mut [u8],
@@ -358,7 +367,10 @@ where
 	P: FnMut(&mut Volume),
 	R: FnMut(DecodeStats),
 {
-	let source = Mp3Source { decoder, scratch };
+	let source = Mp3Source {
+		decoder: mp3.decoder,
+		scratch: mp3.scratch,
+	};
 	match play_pcm_source(
 		tx,
 		source,

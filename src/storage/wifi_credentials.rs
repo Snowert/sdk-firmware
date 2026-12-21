@@ -188,7 +188,8 @@ fn encode(credentials: &WifiCredentials) -> [u8; RECORD_SIZE] {
 fn decode(record: &[u8; RECORD_SIZE]) -> Result<WifiCredentials, CredentialError> {
 	if record[..4] != MAGIC
 		|| record[4] != VERSION
-		|| checksum(&record[HEADER_SIZE..]) != u32::from_le_bytes(record[8..12].try_into().unwrap())
+		|| checksum(&record[HEADER_SIZE..])
+			!= u32::from_le_bytes([record[8], record[9], record[10], record[11]])
 	{
 		return Err(CredentialError::Corrupt);
 	}

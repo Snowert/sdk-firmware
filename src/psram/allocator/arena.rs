@@ -38,6 +38,7 @@ pub(super) const CLASS_COUNT: usize = SizeClass::ALL.len();
 #[inline(always)]
 fn copy_to_payload(destination: *mut u8, source: &[u8]) {
 	for (offset, byte) in source.iter().copied().enumerate() {
+		// SAFETY: callers bounds-check `destination` for `source.len()` bytes.
 		unsafe { core::ptr::write_volatile(destination.add(offset), byte) };
 	}
 }
@@ -45,6 +46,7 @@ fn copy_to_payload(destination: *mut u8, source: &[u8]) {
 #[inline(always)]
 fn copy_from_payload(source: *const u8, destination: &mut [u8]) {
 	for (offset, byte) in destination.iter_mut().enumerate() {
+		// SAFETY: callers bounds-check `source` for `destination.len()` bytes.
 		*byte = unsafe { core::ptr::read_volatile(source.add(offset)) };
 	}
 }
@@ -183,10 +185,7 @@ impl<'a> PsramArena<'a> {
 		let mut counts = [0u32; CLASS_COUNT];
 		let mut cache_limits = [0u32; CLASS_COUNT];
 		for spec in specs {
-			let slot = SizeClass::ALL
-				.iter()
-				.position(|class| *class == spec.class)
-				.expect("SizeClass::ALL covers every SizeClass variant");
+			let slot = Self::slot_of(spec.class);
 			counts[slot] += spec.block_count;
 			cache_limits[slot] += spec.cache_limit;
 		}
@@ -711,10 +710,14 @@ impl<'a> PsramArena<'a> {
 		Ok(())
 	}
 
-	fn slot_of(class: SizeClass) -> usize {
-		SizeClass::ALL
-			.iter()
-			.position(|candidate| *candidate == class)
-			.expect("SizeClass::ALL covers every SizeClass variant")
+	const fn slot_of(class: SizeClass) -> usize {
+		match class {
+			SizeClass::Class1024 => 0,
+			SizeClass::Class512 => 1,
+			SizeClass::Class256 => 2,
+			SizeClass::Class128 => 3,
+			SizeClass::Class64 => 4,
+			SizeClass::Class32 => 5,
+		}
 	}
 }

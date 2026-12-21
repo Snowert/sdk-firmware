@@ -35,6 +35,7 @@ pub async fn run_server(stack: Stack<'static>, config: DhcpConfig) -> ! {
 		&mut tx_metadata,
 		&mut tx_buffer,
 	);
+	// lint:allow(no-unwrap) — UDP port 67 bind on fresh AP stack.
 	socket.bind(67).unwrap();
 
 	let mut request = [0u8; 576];

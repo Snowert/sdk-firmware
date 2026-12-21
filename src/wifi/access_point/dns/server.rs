@@ -35,6 +35,7 @@ pub async fn run_dns(stack: Stack<'static>, config: DnsConfig<'_>) -> ! {
 		&mut tx_buffer,
 	);
 
+	// lint:allow(no-expect) — UDP port 53 bind on fresh AP stack.
 	socket.bind(53).expect("DNS socket must bind once");
 
 	loop {

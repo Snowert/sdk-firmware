@@ -57,8 +57,8 @@ impl<'a, 'd, const MAX_BYTES: usize> SnapshotStore<'a, 'd, MAX_BYTES> {
 		let erase_size = DataPartition::erase_size();
 		let bank_size = partition.capacity() / 2;
 		if partition.capacity() < erase_size * 2
-			|| partition.capacity() % 2 != 0
-			|| bank_size % erase_size != 0
+			|| !partition.capacity().is_multiple_of(2)
+			|| !bank_size.is_multiple_of(erase_size)
 			|| MAX_BYTES > bank_size.saturating_sub(HEADER_SIZE)
 		{
 			return Err(SnapshotError::InvalidLayout);
@@ -98,9 +98,7 @@ impl<'a, 'd, const MAX_BYTES: usize> SnapshotStore<'a, 'd, MAX_BYTES> {
 		let generation = match current {
 			Some(bank) => self
 				.read_header(bank)?
-				.expect("current bank was validated")
-				.generation
-				.wrapping_add(1),
+				.map_or(1, |h| h.generation.wrapping_add(1)),
 			None => 1,
 		};
 		self.write_bank(
@@ -125,7 +123,7 @@ impl<'a, 'd, const MAX_BYTES: usize> SnapshotStore<'a, 'd, MAX_BYTES> {
 
 		let generation = self
 			.read_header(current)?
-			.expect("current bank was validated")
+			.ok_or(SnapshotError::NoRollback)?
 			.generation
 			.wrapping_add(1);
 		self.write_bank(
@@ -163,7 +161,7 @@ impl<'a, 'd, const MAX_BYTES: usize> SnapshotStore<'a, 'd, MAX_BYTES> {
 	}
 
 	fn decode_bank<T: StorageCodec>(&mut self, bank: usize) -> Result<T, SnapshotError> {
-		let header = self.read_header(bank)?.expect("current bank was validated");
+		let header = self.read_header(bank)?.ok_or(SnapshotError::InvalidValue)?;
 		let mut payload = [0_u8; MAX_BYTES];
 		self.read_payload(bank, header.length, &mut payload)?;
 		T::decode(&payload[..header.length as usize]).map_err(Into::into)
@@ -191,13 +189,12 @@ impl<'a, 'd, const MAX_BYTES: usize> SnapshotStore<'a, 'd, MAX_BYTES> {
 		if bytes[..4] != MAGIC || bytes[4] != VERSION {
 			return Ok(None);
 		}
-		let length = u16::from_le_bytes(bytes[6..8].try_into().expect("header length"));
+		let length = u16::from_le_bytes([bytes[6], bytes[7]]);
 		if length as usize > MAX_BYTES || length as usize > self.bank_size() - HEADER_SIZE {
 			return Ok(None);
 		}
-		let generation = u32::from_le_bytes(bytes[8..12].try_into().expect("header generation"));
-		let stored_checksum =
-			u32::from_le_bytes(bytes[12..16].try_into().expect("header checksum"));
+		let generation = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
+		let stored_checksum = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
 		let mut payload = [0_u8; MAX_BYTES];
 		self.read_payload(bank, length, &mut payload)?;
 		if stored_checksum != checksum(&bytes[4..12], &payload[..length as usize]) {

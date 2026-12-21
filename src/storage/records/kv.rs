@@ -136,10 +136,10 @@ impl<'a, 'd> KvStore<'a, 'd> {
 		for index in 0..self.capacity() {
 			let offset = (index * ENTRY_SIZE) as u32;
 			self.partition.read(offset, &mut entry)?;
-			if let Some((stored_key, deleted)) = decode_entry(&entry) {
-				if stored_key == key.as_bytes() {
-					latest = Some((offset, deleted));
-				}
+			if let Some((stored_key, deleted)) = decode_entry(&entry)
+				&& stored_key == key.as_bytes()
+			{
+				latest = Some((offset, deleted));
 			}
 		}
 		Ok(latest)

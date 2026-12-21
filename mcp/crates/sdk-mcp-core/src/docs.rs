@@ -194,7 +194,7 @@ pub(crate) fn collect_docs(
 /// Parses raw markdown text into a [`DocFile`] with H1/H2/H3 sections.
 pub fn parse_doc(key: String, top_module: String, rel_path: String, raw_input: &str) -> DocFile {
 	let raw = raw_input.replace("\r\n", "\n");
-	let mut title = key.clone();
+	let mut title = key.as_str().to_owned();
 	let mut sections = Vec::new();
 	let mut current_level: u8 = 0;
 	let mut current_heading = String::new();

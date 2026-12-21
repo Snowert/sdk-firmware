@@ -7,10 +7,8 @@
 //! needed.
 
 use super::write_percent;
-use core::{
-	fmt::Write,
-	sync::atomic::{AtomicU32, Ordering},
-};
+use core::fmt::Write;
+use portable_atomic::{AtomicU32, Ordering};
 
 // CPU usage is derived from idle cycles accumulated by `idle_hook` between two
 // scrapes of `write_cpu_metrics`. It measures only the core running the

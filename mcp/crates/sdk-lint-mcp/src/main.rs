@@ -91,7 +91,10 @@ async fn main() -> ExitCode {
 
 async fn run_cli_check(cli: &CliArgs) -> Result<bool, String> {
 	let cwd = std::env::current_dir().map_err(|e| format!("cannot read cwd: {e}"))?;
-	let project_raw = cli.project_path.clone().unwrap_or(cwd);
+	let project_raw = match cli.project_path.as_deref() {
+		Some(p) => p.to_path_buf(),
+		None => cwd,
+	};
 	if !project_raw.join("Cargo.toml").is_file() {
 		return Err(format!("Cargo.toml not found in {}", project_raw.display()));
 	}
@@ -99,13 +102,13 @@ async fn run_cli_check(cli: &CliArgs) -> Result<bool, String> {
 	let sdk_root = resolve_sdk_root(cli.sdk_root.as_deref())
 		.ok()
 		.or_else(|| resolve_sdk_root_from_project(&project_root))
-		.unwrap_or_else(|| project_root.clone());
+		.unwrap_or_else(|| project_root.to_path_buf());
 	let is_sdk = project_root == sdk_root
 		&& std::fs::read_to_string(project_root.join("Cargo.toml"))
 			.is_ok_and(|t| t.contains("name = \"sdk-firmware\""));
 
 	let min_sev = parse_min_severity(cli.min_severity.as_deref())?;
-	let store = RuleStore::new(cli.rules_path.clone(), sdk_root);
+	let store = RuleStore::new(cli.rules_path.as_deref().map(Path::to_path_buf), sdk_root);
 	let ruleset = store
 		.load_for(&project_root, None)
 		.map_err(|e| e.into_compact_message())?;

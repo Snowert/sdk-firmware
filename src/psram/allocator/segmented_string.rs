@@ -74,7 +74,7 @@ impl<const MAX_CHUNKS: usize> SegmentedString<MAX_CHUNKS> {
 				self.chunk_count += 1;
 			}
 
-			let handle = self.chunks[self.chunk_count - 1].expect("just ensured a chunk exists");
+			let handle = self.chunks[self.chunk_count - 1].ok_or(PoolError::InvalidHandle)?;
 			if handle.owner != self.owner {
 				return Err(PoolError::InvalidHandle);
 			}
@@ -97,7 +97,7 @@ impl<const MAX_CHUNKS: usize> SegmentedString<MAX_CHUNKS> {
 		let chunk_len = self.class.payload_len();
 		let mut remaining = self.length;
 		for slot in &self.chunks[..self.chunk_count] {
-			let handle = slot.expect("chunk_count only counts populated slots");
+			let handle = (*slot).ok_or(PoolError::InvalidHandle)?;
 			if handle.owner != self.owner {
 				return Err(PoolError::InvalidHandle);
 			}

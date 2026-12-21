@@ -30,6 +30,7 @@ fn print(level: LogLevel, color: &str, name: &str, message: Arguments<'_>) {
 		// A complete line is emitted while locked so output from both cores
 		// cannot interleave.
 		LOGGER_LOCK.lock(|_| {
+			// lint:allow(no-raw-println) — UART logging backend.
 			esp_println::println!("{}[{}] {}{}", color, name, message, RESET);
 		});
 	}
@@ -87,7 +88,7 @@ pub fn trace(message: Arguments<'_>) {
 #[macro_export]
 macro_rules! success {
     ($($arg:tt)*) => {
-        $crate::logging::esp_uart::success(core::format_args!($($arg)*));
+        $crate::logging::esp_uart::success(core::format_args!($($arg)*))
     };
 }
 
@@ -95,7 +96,7 @@ macro_rules! success {
 #[macro_export]
 macro_rules! info {
     ($($arg:tt)*) => {
-        $crate::logging::esp_uart::info(core::format_args!($($arg)*));
+        $crate::logging::esp_uart::info(core::format_args!($($arg)*))
     };
 }
 
@@ -103,7 +104,7 @@ macro_rules! info {
 #[macro_export]
 macro_rules! warning {
     ($($arg:tt)*) => {
-        $crate::logging::esp_uart::warning(core::format_args!($($arg)*));
+        $crate::logging::esp_uart::warning(core::format_args!($($arg)*))
     };
 }
 
@@ -111,7 +112,7 @@ macro_rules! warning {
 #[macro_export]
 macro_rules! error {
     ($($arg:tt)*) => {
-        $crate::logging::esp_uart::error(core::format_args!($($arg)*));
+        $crate::logging::esp_uart::error(core::format_args!($($arg)*))
     };
 }
 
@@ -119,7 +120,7 @@ macro_rules! error {
 #[macro_export]
 macro_rules! cyber {
     ($($arg:tt)*) => {
-        $crate::logging::esp_uart::cyber(core::format_args!($($arg)*));
+        $crate::logging::esp_uart::cyber(core::format_args!($($arg)*))
     };
 }
 
@@ -129,7 +130,7 @@ macro_rules! cyber {
 #[macro_export]
 macro_rules! debug {
     ($($arg:tt)*) => {
-        $crate::logging::esp_uart::debug(core::format_args!($($arg)*));
+        $crate::logging::esp_uart::debug(core::format_args!($($arg)*))
     };
 }
 
@@ -147,7 +148,7 @@ macro_rules! debug {
 #[macro_export]
 macro_rules! trace {
     ($($arg:tt)*) => {
-        $crate::logging::esp_uart::trace(core::format_args!($($arg)*));
+        $crate::logging::esp_uart::trace(core::format_args!($($arg)*))
     };
 }
 

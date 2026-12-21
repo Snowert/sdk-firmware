@@ -172,7 +172,14 @@ impl<'d> ResetButton<'d> {
 				}
 				self.current_press_start = Some(Instant::now());
 			}
-			let press_start = self.current_press_start.expect("press recorded above");
+			let press_start = match self.current_press_start {
+				Some(start) => start,
+				None => {
+					let now = Instant::now();
+					self.current_press_start = Some(now);
+					now
+				}
+			};
 			let elapsed = Instant::now() - press_start;
 			let remaining_to_long_press = self
 				.config
