@@ -82,7 +82,7 @@ pub async fn run_clippy(
 			"warnings",
 		]);
 	} else {
-		cmd.args(["clippy", "--message-format=json"]);
+		cmd.args(["clippy", "--all-targets", "--message-format=json"]);
 		if let Some(f) = features
 			&& !f.trim().is_empty()
 		{

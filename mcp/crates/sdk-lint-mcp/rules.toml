@@ -125,3 +125,31 @@ id = "no-use-in-fn"
 severity = "warning"
 kind = "use_in_fn"
 message = "move 'use' imports to the top of the file (or mod tests)"
+
+[[rules]]
+id = "no-mem-transmute"
+severity = "error"
+kind = "path_use"
+paths = ["core::mem::transmute", "std::mem::transmute", "mem::transmute"]
+message = "avoid mem::transmute; use safe conversions or explicit bytemuck/from_le_bytes"
+
+[[rules]]
+id = "no-static-mut"
+severity = "info"
+kind = "text_match"
+patterns = ["static mut "]
+message = "avoid 'static mut'; prefer StaticCell, Mutex, or portable_atomic (or justify with // lint:allow(no-static-mut))"
+
+[[rules]]
+id = "no-unbounded-format"
+severity = "warning"
+kind = "macro_call"
+macros = ["format"]
+message = "avoid heap-allocating format!; use heapless::String and core::write! in no_std firmware"
+
+[[rules]]
+id = "no-hardcoded-secret"
+severity = "error"
+kind = "text_match"
+patterns = ["BEGIN PRIVATE KEY", "BEGIN RSA PRIVATE KEY", "AKIA"]
+message = "never hardcode private keys or cloud credentials in source code"
