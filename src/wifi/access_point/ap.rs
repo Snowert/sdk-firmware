@@ -57,6 +57,8 @@ impl<'a> ApConfig<'a> {
 pub enum ApError {
 	/// `ssid` or `password` did not fit the driver's bounded string capacity.
 	InvalidCredentials,
+	/// Station DHCP hostname did not fit its bounded string capacity.
+	InvalidHostname,
 	/// The Wi-Fi controller could not be created with the given configuration.
 	ControllerInit,
 }

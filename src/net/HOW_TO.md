@@ -57,7 +57,10 @@ API, ...) over `embassy-net`, with fixed-size buffers and no heap allocation in 
 - Size `buffer` for the largest request you intend to accept; oversized requests get
   `RequestError::TooLarge` instead of growing memory.
 - `form_value` requires `Content-Type: application/x-www-form-urlencoded`, decodes keys and values,
-  and rejects duplicate/malformed fields. Apply application-specific range validation after parsing.
+  and rejects duplicate/malformed fields. Use `form_value_parsed` when a `ParsedRequest` is already
+  available in a `net-http-server::Handler`, avoiding a second request parse. Both helpers accept
+  percent-encoded UTF-8 and apply fixed-capacity bounds; apply application-specific validation after
+  decoding.
 - Pair with the `metrics` module's [`crate::metrics::write_counter`]/[`crate::metrics::Counter`]
   to track requests/errors, and [`HEADER_OK_METRICS`] to serve them.
 
@@ -75,24 +78,22 @@ sdk-firmware = { path = "...", features = ["net-http-server"] }
 ```rust,ignore
 use core::future::Future;
 use sdk_firmware::net::http::{
-  server::{serve, not_found},
-  Handler, ParsedRequest, Response, ServerConfig, HEADER_OK_TEXT,
+  server::{serve, not_found, Handler, ParsedRequest, Response, ServerConfig},
+  HEADER_OK_TEXT,
 };
 
 struct Routes;
 
 impl Handler for Routes {
-  fn handle<'a>(
+  async fn handle<'a>(
     &'a mut self,
     request: ParsedRequest<'a>,
     _response_body: &'a mut [u8],
-  ) -> impl Future<Output = Response<'a>> + 'a {
-    async move {
-      if request.method == "GET" && request.path == "/" {
-        Response { header: HEADER_OK_TEXT, body: b"ready" }
-      } else {
-        not_found()
-      }
+  ) -> Response<'a> {
+    if request.method == "GET" && request.path == "/" {
+      Response { header: HEADER_OK_TEXT, body: b"ready" }
+    } else {
+      not_found()
     }
   }
 }

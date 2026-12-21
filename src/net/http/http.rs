@@ -224,6 +224,21 @@ pub fn form_value<const N: usize>(
 	let Ok(parsed) = parse_request(request) else {
 		return false;
 	};
+	form_value_parsed(parsed, key, output)
+}
+
+/// Decodes one form field from a request that has already been parsed.
+///
+/// This avoids parsing the same bounded request twice in an HTTP `Handler`.
+/// Percent-decoded field bytes must form valid UTF-8 and fit the output's byte
+/// capacity. Duplicate fields, malformed escapes, and non-form content types
+/// are rejected.
+pub fn form_value_parsed<const N: usize>(
+	parsed: ParsedRequest<'_>,
+	key: &str,
+	output: &mut heapless::String<N>,
+) -> bool {
+	output.clear();
 	let Some(content_type) = header_value(parsed.headers, "Content-Type") else {
 		return false;
 	};
@@ -253,7 +268,7 @@ pub fn form_value<const N: usize>(
 		return false;
 	};
 
-	output.clear();
+	let mut decoded = heapless::Vec::<u8, N>::new();
 	let bytes = value.as_bytes();
 	let mut index = 0;
 	while index < bytes.len() {
@@ -271,12 +286,15 @@ pub fn form_value<const N: usize>(
 			}
 			byte => byte,
 		};
-		if !byte.is_ascii() || output.push(byte as char).is_err() {
+		if decoded.push(byte).is_err() {
 			return false;
 		}
 		index += 1;
 	}
-	!output.is_empty()
+	let Ok(value) = core::str::from_utf8(&decoded) else {
+		return false;
+	};
+	output.push_str(value).is_ok() && !output.is_empty()
 }
 
 fn find_header_end(bytes: &[u8]) -> Option<usize> {

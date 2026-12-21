@@ -97,9 +97,27 @@ fn form_parser_decodes_keys_and_rejects_duplicates_and_bad_escapes() {
 	let mut value = heapless::String::<8>::new();
 	assert!(super::form_value(encoded_key, "name", &mut value));
 	assert_eq!(value.as_str(), "x");
+	let parsed = super::parse_request(encoded_key).unwrap();
+	assert!(super::form_value_parsed(parsed, "name", &mut value));
+	assert_eq!(value.as_str(), "x");
 	assert!(!super::form_value(duplicate, "x", &mut value));
 	assert!(!super::form_value(malformed, "x", &mut value));
 	assert!(!super::form_value(empty, "x", &mut value));
 	let mut too_small = heapless::String::<0>::new();
 	assert!(!super::form_value(encoded_key, "name", &mut too_small));
+}
+
+#[test]
+fn parsed_form_helper_decodes_utf8_and_clears_stale_output_on_failure() {
+	let unicode = b"POST / HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 12\r\n\r\nvalue=%C3%A9";
+	let parsed = super::parse_request(unicode).unwrap();
+	let mut value = heapless::String::<8>::new();
+	assert!(value.push_str("stale").is_ok());
+	assert!(super::form_value_parsed(parsed, "value", &mut value));
+	assert_eq!(value.as_str(), "é");
+
+	let malformed = b"POST / HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 9\r\n\r\nvalue=%FF";
+	let parsed = super::parse_request(malformed).unwrap();
+	assert!(!super::form_value_parsed(parsed, "value", &mut value));
+	assert!(value.is_empty());
 }

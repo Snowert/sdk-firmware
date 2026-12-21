@@ -54,6 +54,33 @@ pub fn start_ap_station(
 	station_resources: &'static mut StackResources<8>,
 	config: ApStationConfig<'_>,
 ) -> Result<ApStationInterfaces, ApError> {
+	start_ap_station_with_hostname(wifi, ap_resources, station_resources, config, None)
+}
+
+/// Starts AP/station interfaces and advertises an optional hostname to the
+/// upstream DHCP server as option 12.
+///
+/// The existing [`start_ap_station`] API leaves the DHCP hostname unset. Use
+/// this variant when a product hostname is configurable and the local router
+/// should be given that name for its DNS/lease table.
+///
+/// # Arguments
+/// * `wifi` - Wi-Fi radio peripheral owned by the application.
+/// * `ap_resources` - Static AP stack resources.
+/// * `station_resources` - Static upstream station stack resources.
+/// * `config` - SSID, AP addressing, and optional station credentials.
+/// * `station_hostname` - Optional single hostname label sent as DHCP option 12.
+///
+/// # Errors
+/// Returns [`ApError::InvalidHostname`] if the station name does not fit the
+/// DHCP hostname field, or another [`ApError`] if the radio configuration fails.
+pub fn start_ap_station_with_hostname(
+	wifi: esp_hal::peripherals::WIFI<'static>,
+	ap_resources: &'static mut StackResources<8>,
+	station_resources: &'static mut StackResources<8>,
+	config: ApStationConfig<'_>,
+	station_hostname: Option<&str>,
+) -> Result<ApStationInterfaces, ApError> {
 	let ap_ssid = config
 		.ap
 		.ssid
@@ -103,9 +130,13 @@ pub fn start_ap_station(
 		config.ap.seed,
 	);
 	let station_seed = config.ap.seed ^ 0x5354_4154_494f_4e;
+	let mut dhcp_config = embassy_net::DhcpConfig::default();
+	dhcp_config.hostname = station_hostname
+		.map(|hostname| hostname.try_into().map_err(|_| ApError::InvalidHostname))
+		.transpose()?;
 	let (station_stack, station_runner) = embassy_net::new(
 		Interface::station(),
-		Config::dhcpv4(Default::default()),
+		Config::dhcpv4(dhcp_config),
 		station_resources,
 		station_seed,
 	);

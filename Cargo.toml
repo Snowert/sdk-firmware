@@ -82,7 +82,7 @@ media-assets = ["storage-partitions", "dep:heapless", "dep:embedded-graphics"]
 wifi-ap = ["dep:esp-hal", "dep:esp-radio", "dep:embassy-net", "dep:heapless"]
 
 # Simultaneous AP and DHCPv4 station stack setup.
-wifi-ap-sta = ["wifi-ap", "embassy-net/dhcpv4"]
+wifi-ap-sta = ["wifi-ap", "embassy-net/dhcpv4", "embassy-net/dhcpv4-hostname"]
 
 # Serialized AP/station scan, connect, credential persistence, and reset manager.
 wifi-provisioning-manager = ["wifi-ap-sta", "wifi-provisioning", "dep:embassy-time"]

@@ -205,7 +205,29 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 		store
 			.save(&credentials)
 			.map_err(WifiManagerError::Credentials)?;
+		self.connect_validated(credentials).await
+	}
 
+	/// Connects using credentials durably stored by the caller.
+	///
+	/// This method supports firmware architectures where one task owns the flash
+	/// device and serializes access to both application state and Wi-Fi
+	/// credentials. The caller must commit `credentials` before calling this
+	/// method; the manager validates them again but does not save them itself.
+	pub async fn connect_after_persist(
+		&mut self,
+		credentials: WifiCredentials,
+	) -> Result<WifiManagerStatus, WifiManagerError> {
+		let credentials =
+			WifiCredentials::new(credentials.ssid.as_str(), credentials.password.as_str())
+				.map_err(WifiManagerError::Credentials)?;
+		self.connect_validated(credentials).await
+	}
+
+	async fn connect_validated(
+		&mut self,
+		credentials: WifiCredentials,
+	) -> Result<WifiManagerStatus, WifiManagerError> {
 		self.status.state = WifiState::Connecting;
 		self.status.ssid = Some(credentials.ssid.clone());
 		self.status.station_address = None;
@@ -277,6 +299,16 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 			.ok_or(WifiManagerError::StoreUnavailable)?
 			.clear()
 			.map_err(WifiManagerError::Credentials)?;
+		self.restore_setup_ap().await?;
+		self.status = WifiManagerStatus::new();
+		Ok(self.status())
+	}
+
+	/// Restores setup-only radio mode after the caller erases credentials.
+	///
+	/// This does not modify persistent credentials. Use it only after an
+	/// external credential repository has successfully cleared them.
+	pub async fn restore_setup_only_mode(&mut self) -> Result<WifiManagerStatus, WifiManagerError> {
 		self.restore_setup_ap().await?;
 		self.status = WifiManagerStatus::new();
 		Ok(self.status())
