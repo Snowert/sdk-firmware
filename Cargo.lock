@@ -1658,8 +1658,18 @@ dependencies = [
  "libm",
  "nanomp3",
  "portable-atomic",
+ "sdk-openapi-macros",
  "ssd1306",
  "tinygif",
+]
+
+[[package]]
+name = "sdk-openapi-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
 ]
 
 [[package]]

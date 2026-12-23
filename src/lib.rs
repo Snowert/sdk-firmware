@@ -12,6 +12,9 @@
 #[cfg(any(test, feature = "pins-build"))]
 extern crate std;
 
+#[cfg(test)]
+extern crate self as sdk_firmware;
+
 #[macro_use]
 pub mod logging;
 
@@ -51,3 +54,9 @@ pub mod system;
 
 #[cfg(any(feature = "board-pins", feature = "pins-build"))]
 pub mod pins;
+
+#[cfg(feature = "net-http-openapi")]
+pub use net::http::openapi::{OpenApiSchema, openapi};
+
+#[cfg(all(feature = "net-http-openapi", feature = "net-http-server"))]
+pub use net::http::openapi::openapi_router;

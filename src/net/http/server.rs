@@ -1,5 +1,9 @@
 //! Fixed-memory sequential HTTP server for small embedded control interfaces.
 
+#[cfg(feature = "net-http-openapi")]
+use super::openapi::OpenApiDoc;
+#[cfg(feature = "net-http-swagger")]
+use super::openapi::SwaggerAssets;
 #[cfg(feature = "net-http-assets")]
 use super::web_assets::{WebAssetEntry, WebAssetError, WebAssetReader};
 use super::{
@@ -223,6 +227,77 @@ pub async fn serve<
 		stack,
 		config,
 		BufferedHandler(handler),
+	)
+	.await
+}
+
+/// Serves HTTP requests sequentially with built-in `/openapi.json` (and
+/// `<docs_path>/openapi.json`) routing supplied by `doc`.
+#[cfg(feature = "net-http-openapi")]
+pub async fn serve_with_openapi<
+	H: Handler,
+	const REQUEST_BYTES: usize,
+	const RESPONSE_BYTES: usize,
+	const SOCKET_RX_BYTES: usize,
+	const TX_BYTES: usize,
+>(
+	stack: Stack<'static>,
+	config: ServerConfig,
+	doc: &'static OpenApiDoc,
+	handler: H,
+) -> ! {
+	serve::<_, REQUEST_BYTES, RESPONSE_BYTES, SOCKET_RX_BYTES, TX_BYTES>(
+		stack,
+		config,
+		doc.wrap(handler),
+	)
+	.await
+}
+
+/// Serves streaming HTTP requests sequentially with built-in `/openapi.json`
+/// (and `<docs_path>/openapi.json`) routing supplied by `doc`.
+#[cfg(feature = "net-http-openapi")]
+pub async fn serve_streaming_with_openapi<
+	H: StreamingHandler,
+	const REQUEST_BYTES: usize,
+	const RESPONSE_BYTES: usize,
+	const SOCKET_RX_BYTES: usize,
+	const TX_BYTES: usize,
+>(
+	stack: Stack<'static>,
+	config: ServerConfig,
+	doc: &'static OpenApiDoc,
+	handler: H,
+) -> ! {
+	serve_streaming::<_, REQUEST_BYTES, RESPONSE_BYTES, SOCKET_RX_BYTES, TX_BYTES>(
+		stack,
+		config,
+		doc.wrap_streaming(handler),
+	)
+	.await
+}
+
+/// Serves streaming HTTP requests sequentially with built-in `/openapi.json`,
+/// `<docs_path>/openapi.json`, `<docs_path>` trailing-slash redirect, and
+/// `AWBP`-streamed Swagger UI routes supplied by `doc` and `handler`'s
+/// [`SwaggerAssets`] implementation.
+#[cfg(feature = "net-http-swagger")]
+pub async fn serve_streaming_with_swagger<
+	H: StreamingHandler + SwaggerAssets,
+	const REQUEST_BYTES: usize,
+	const RESPONSE_BYTES: usize,
+	const SOCKET_RX_BYTES: usize,
+	const TX_BYTES: usize,
+>(
+	stack: Stack<'static>,
+	config: ServerConfig,
+	doc: &'static OpenApiDoc,
+	handler: H,
+) -> ! {
+	serve_streaming::<_, REQUEST_BYTES, RESPONSE_BYTES, SOCKET_RX_BYTES, TX_BYTES>(
+		stack,
+		config,
+		doc.wrap_streaming_with_swagger(handler),
 	)
 	.await
 }

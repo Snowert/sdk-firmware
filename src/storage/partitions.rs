@@ -9,6 +9,9 @@ use esp_bootloader_esp_idf::partitions::{
 pub const WIFI_CREDENTIALS_PARTITION: &str = "wifi_cred";
 /// Default label reserved for the read-only packaged web application.
 pub const WEB_ASSETS_PARTITION: &str = "web";
+/// Default label reserved for a dedicated read-only Swagger UI `AWBP`
+/// partition.
+pub const SWAGGER_ASSETS_PARTITION: &str = "swagger";
 
 /// ESP-IDF CSV partition table for a 4 MiB development flash layout.
 ///

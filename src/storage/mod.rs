@@ -4,8 +4,8 @@ pub mod partitions;
 
 pub use partitions::{
 	DEVELOPMENT_PARTITION_TABLE_CSV, DataPartition, PartitionError, ReadOnlyDataPartition,
-	WEB_ASSETS_PARTITION, WIFI_CREDENTIALS_PARTITION, development_partition_table_csv,
-	open_data_partition, open_readonly_data_partition,
+	SWAGGER_ASSETS_PARTITION, WEB_ASSETS_PARTITION, WIFI_CREDENTIALS_PARTITION,
+	development_partition_table_csv, open_data_partition, open_readonly_data_partition,
 };
 
 #[cfg(feature = "wifi-provisioning")]

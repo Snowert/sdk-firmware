@@ -23,6 +23,7 @@ tinygif = { version = "0.0.5", features = ["8k"], optional = true }
 critical-section = { version = "1.2.0", optional = true }
 nanomp3 = { version = "0.2.0", default-features = false, features = ["layer12"], optional = true }
 libm = { version = "0.2.16", default-features = false, optional = true }
+sdk-openapi-macros = { path = "crates/sdk-openapi-macros", optional = true }
 
 [dev-dependencies]
 critical-section = { version = "1.2.0", features = ["std"] }
@@ -111,6 +112,14 @@ net-http-server = ["net-http"]
 # Read-only AWBP gzipped web-asset pack reader and HTTP streaming helpers.
 net-http-assets = ["net-http-server"]
 
+# Compile-time static OpenAPI 3.0.3 documentation, schema derive, and optional
+# unified router macro (zero runtime allocation or serialization).
+net-http-openapi = ["net-http", "dep:sdk-openapi-macros"]
+
+# Dynamic Swagger UI (official swagger-ui-dist) streamed from a read-only
+# AWBP flash partition via `net-http-assets` (zero binary bloat).
+net-http-swagger = ["net-http-openapi", "net-http-assets"]
+
 # Bounded DHCP responder for static IPv4 access-point networks.
 net-dhcp = ["dep:embassy-net"]
 
@@ -146,7 +155,7 @@ board-pins = ["dep:esp-hal"]
 pins-build = []
 
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "board-pins"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-http-openapi", "net-http-swagger", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "board-pins"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

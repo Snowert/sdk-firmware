@@ -221,3 +221,242 @@ rtc.set_utc(utc).await?;
 
 NTP is unauthenticated. Restrict server selection to a trusted network and keep clock-validity,
 retry, and time-correction policy in the firmware.
+
+## OpenAPI & dynamic Swagger UI (`AWBP`)
+
+Enable `net-http-openapi` for compile-time static OpenAPI 3.0.3 documentation with zero runtime
+allocation or serialization. Add `net-http-swagger` (which enables `net-http-assets`) to stream
+the official upstream `swagger-ui-dist` bundle from `resources/swagger/dist` stored in a read-only
+`AWBP` flash partition — **zero Swagger bytes in firmware `.rodata`**.
+
+```toml
+sdk-firmware = { path = "...", features = ["net-http-server", "net-http-openapi", "net-http-swagger", "storage-partitions"] }
+```
+
+### Packaging Swagger UI into flash (`AWBP`)
+
+Option A — merge into the existing `web` partition under `/docs`:
+
+```toml
+[package.metadata.sdk.web]
+partition = "web"
+dist_dir = "resources/web"
+swagger = true
+swagger_prefix = "/docs" # optional default
+```
+
+Option B — pack into a dedicated `readonly` `swagger` partition:
+
+```toml
+[package.metadata.sdk.swagger]
+partition = "swagger"
+prefix = "/docs" # optional default
+gzip = true      # optional default
+```
+
+You can also pack manually with `sdk_pack_web_assets` (`include_swagger: true`).
+
+### Option 1: Standalone `openapi!` + `wrap`
+
+Use `#[derive(OpenApiSchema)]` on structs or unit-only enums and compose them into a static
+`OpenApiDoc`:
+
+```rust,ignore
+use sdk_firmware::{OpenApiSchema, openapi};
+
+/// Current LED channel state.
+#[derive(OpenApiSchema)]
+struct LedState {
+  /// Channel index.
+  #[openapi(max = 7, example = 0)]
+  channel: u8,
+  /// Brightness percentage.
+  #[openapi(min = 0, max = 100)]
+  brightness: u8,
+  label: Option<heapless::String<32>>,
+}
+
+openapi! {
+  static API_DOC = {
+    title: "Device API",
+    version: "1.0.0",
+    // defaults: spec_path: "/openapi.json", docs_path: "/docs"
+    tags: [("led", "LED control")],
+    paths: {
+      "/led/{channel}" => {
+        GET {
+          tags: ["led"],
+          summary: "Get LED state",
+          params: { path "channel": integer(min: 0, max: 7) required "Channel index" },
+          responses: {
+            200 => ("LED state", "application/json", schema: LedState),
+            404 => ("Not found"),
+          },
+        },
+      },
+    },
+  };
+}
+
+// Built-in `/openapi.json` (and `<docs_path>/openapi.json`) route on `serve`:
+serve_with_openapi::<_, 1024, 512, 1024, 1024>(stack, ServerConfig::default(), &API_DOC, my_handler).await;
+// Or wrap manually with `API_DOC.wrap(my_handler)` / `API_DOC.wrap_streaming(my_handler)`.
+```
+
+### Built-in Swagger UI routes (zero boilerplate)
+
+When `net-http-swagger` is enabled, implement `SwaggerAssets` and call
+`serve_streaming_with_swagger` (or `API_DOC.wrap_streaming_with_swagger(handler)`) to get built-in
+`/openapi.json`, `<docs_path>/openapi.json`, `<docs_path>` → `<docs_path>/` redirect, and
+`<docs_path>/*` `AWBP` flash streaming automatically (the flash partition is opened only on Swagger
+requests):
+
+```rust,ignore
+use sdk_firmware::{
+  net::http::{
+    openapi::SwaggerAssets,
+    server::{ServerConfig, serve_streaming_with_swagger},
+  },
+  storage::{FlashWebAssetReader, WEB_ASSETS_PARTITION},
+};
+
+impl SwaggerAssets for MyApp {
+  type Reader<'r> = FlashWebAssetReader<'r, 'static> where Self: 'r;
+
+  fn open_swagger_reader(&mut self) -> Option<Self::Reader<'_>> {
+    FlashWebAssetReader::open(&mut self.flash, &mut self.table, WEB_ASSETS_PARTITION).ok()
+  }
+}
+
+serve_streaming_with_swagger::<_, 1024, 512, 1024, 1024>(
+  stack,
+  ServerConfig::default(),
+  &API_DOC,
+  my_app,
+).await;
+```
+
+You can also wire Swagger directly inside `openapi_router!` (`streaming router` only) and
+optionally add `include_builtin_routes: true` so `GET /openapi.json` and `GET /docs` appear in the
+generated OpenAPI JSON itself:
+
+```rust,ignore
+openapi_router! {
+  pub streaming router DeviceRouter for MyApp {
+    title: "Device API",
+    version: "1.0.0",
+    include_builtin_routes: true,
+    swagger: MyApp::open_swagger_reader,
+    routes: {
+      GET "/ping" => MyApp::ping { summary: "Ping" },
+    },
+  }
+}
+```
+
+### Manual streaming Swagger UI from flash
+
+If you prefer explicit control inside a `StreamingHandler`, call `try_send_with_assets` with a
+`FlashWebAssetReader` opened on `WEB_ASSETS_PARTITION` (merged mode) or `SWAGGER_ASSETS_PARTITION`
+(dedicated partition):
+
+```rust,ignore
+use sdk_firmware::{
+  net::http::{
+    HEADER_NOT_FOUND, HEADER_SERVICE_UNAVAILABLE, ParsedRequest,
+    openapi::SwaggerServeResult,
+    server::{ResponseSender, StreamingHandler},
+  },
+  storage::{FlashWebAssetReader, WEB_ASSETS_PARTITION},
+};
+
+impl StreamingHandler for Routes {
+  async fn handle<'a, 'sock>(
+    &'a mut self,
+    request: ParsedRequest<'a>,
+    response_body: &'a mut [u8],
+    sender: ResponseSender<'a, 'sock>,
+  ) where
+    'sock: 'a,
+  {
+    let Ok(mut reader) = FlashWebAssetReader::open(flash, table, WEB_ASSETS_PARTITION) else {
+      let _ = sender.send(HEADER_SERVICE_UNAVAILABLE, b"Web assets unavailable").await;
+      return;
+    };
+    match API_DOC.try_send_with_assets(&mut reader, &request, response_body, sender).await {
+      Ok(SwaggerServeResult::Served) => return,
+      Ok(SwaggerServeResult::AssetNotFound) => {
+        let _ = sender.send(HEADER_NOT_FOUND, b"Not found").await;
+        return;
+      }
+      Ok(SwaggerServeResult::NotMatched) => { /* dispatch application routes */ }
+      Err(_) => {
+        let _ = sender.send(HEADER_SERVICE_UNAVAILABLE, b"Swagger unavailable").await;
+        return;
+      }
+    }
+  }
+}
+```
+
+### Option 2: Unified `openapi_router!` (zero route/doc drift)
+
+Declare routes and OpenAPI metadata together. Supports both buffered (`router`) and streaming
+(`streaming router`) handlers and automatically extracts `{param}` path segments:
+
+```rust,ignore
+use sdk_firmware::openapi_router;
+
+openapi_router! {
+  pub router DeviceRouter for DeviceApp {
+    title: "Device API",
+    version: "1.0.0",
+    routes: {
+      GET "/health" => DeviceApp::health {
+        summary: "Health check",
+        responses: { 200 => ("OK", "text/plain") },
+      },
+      GET "/led/{channel}" => DeviceApp::get_led {
+        summary: "Get LED state",
+        params: { path "channel": integer required "Channel index" },
+        responses: { 200 => ("LED state", "application/json", schema: LedState) },
+      },
+    },
+    fallback: DeviceApp::fallback,
+  }
+}
+```
+
+### Static runtime guarantees & OpenAPI 3.0.3 coverage
+
+- Supports full OpenAPI 3.0.3 directly in `openapi!` and `openapi_router!`:
+  - `info` (`contact`, `license`, `terms_of_service`, `info_extensions`), `external_docs`,
+    `servers` (with variables), `tags` (with `external_docs`), `TRACE` method, `default`/`1XX..5XX`
+    responses, path-item shared `params`/`summary`/`description`/`servers`.
+  - `security_schemes` / `components.security_schemes` (`http`, `api_key`, `oauth2`,
+    `open_id_connect`) and global or per-operation `security` (including `security: []` override).
+  - `cookie`/`path`/`query`/`header` parameters (`style`, `explode`, `deprecated`,
+    `allow_empty_value`, `allow_reserved`, `example`, `examples`, `ref`).
+  - Multi-content-type `request_body` and `responses` with `encoding`, `headers`, `links`,
+    `callbacks`, and reusable `components` (`schemas`, `parameters`, `responses`, `request_bodies`,
+    `headers`, `examples`, `links`, `callbacks`), plus `x-*` vendor `extensions`.
+  - Schemas: `nullable`, `default`, `pattern`, `read_only`, `write_only`, `deprecated`,
+    `exclusive_min`/`exclusive_max`, `multiple_of`, `min_items`/`max_items`/`unique_items`,
+    `map(...)`/`additional_properties`, `one_of`/`any_of`/`all_of`/`not`, `discriminator`, and
+    `#[derive(OpenApiSchema)]` for structs, unit enums, externally tagged data enums, and
+    internally tagged enums (`#[openapi(tag = "...")]`).
+  - Compile-time drift checks reject duplicate `(METHOD, path)`, duplicate `operation_id`,
+    mismatched `path "<name>"` parameters vs `{param}` placeholders, undeclared security schemes,
+    dangling `#/components/...` `$ref`s, invalid status codes, and extensions missing the `x-`
+    prefix.
+- The generated OpenAPI 3.0.3 JSON lives in `.rodata` as `&'static [u8]` (constructed at compile
+  time via byte literals or `const` byte concatenation when composing `OpenApiSchema` constants).
+- Official `swagger-ui-dist` (`resources/swagger/dist`, pinned v5.18.2, Apache-2.0) is NEVER
+  compiled into `.rodata` — it is gzipped into an `AWBP` read-only flash partition and streamed in
+  chunks through the caller's scratch buffer.
+- `OpenApiDoc::match_request` serves the JSON spec at both `spec_path` (default `/openapi.json`)
+  and `<docs_path>/openapi.json`, and `try_send_with_assets` issues a `302 Found` redirect from
+  `<docs_path>` to `<docs_path>/` so relative asset URLs resolve cleanly.
+- Without `net-http-server`, use `API_DOC.try_send(&mut socket, &request).await?` or
+  `API_DOC.match_request(&request)` directly in any `net-http` loop.
+- No heap allocation, no `alloc`, no `format!`, and no `esp-*` dependencies are used.
