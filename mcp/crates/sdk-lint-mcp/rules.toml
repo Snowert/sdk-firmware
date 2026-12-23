@@ -138,6 +138,7 @@ id = "no-static-mut"
 severity = "info"
 kind = "text_match"
 patterns = ["static mut "]
+allow_patterns = ["'static mut "]
 message = "avoid 'static mut'; prefer StaticCell, Mutex, or portable_atomic (or justify with // lint:allow(no-static-mut))"
 
 [[rules]]

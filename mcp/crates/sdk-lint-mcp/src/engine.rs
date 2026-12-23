@@ -783,4 +783,31 @@ mod tests {
 				.any(|f| f.rule_id == "no-use-in-fn" && f.line == 11)
 		);
 	}
+
+	#[test]
+	fn no_static_mut_ignores_static_lifetime_refs_and_flags_real_static_mut() {
+		let ruleset = parse_rules_toml(DEFAULT_RULES_TOML, "test".into()).unwrap();
+		let src = r#"
+fn f(x: &'static mut u8) -> &'static mut u8 { x }
+static mut BAD: u32 = 0;
+// lint:allow(no-static-mut)
+static mut OK: u32 = 0;
+"#;
+		let mut out = Vec::new();
+		let refs: Vec<&LintRule> = ruleset.rules.iter().collect();
+		evaluate_file("src/demo.rs", src, &refs, &mut out);
+
+		assert!(
+			!out.iter()
+				.any(|f| f.rule_id == "no-static-mut" && f.line == 2)
+		);
+		assert!(
+			out.iter()
+				.any(|f| f.rule_id == "no-static-mut" && f.line == 3)
+		);
+		assert!(
+			!out.iter()
+				.any(|f| f.rule_id == "no-static-mut" && f.line == 5)
+		);
+	}
 }
