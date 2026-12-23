@@ -2,6 +2,7 @@
 //! and pack inspector for `sdk-firmware::net::http::web_assets`.
 
 use std::{
+	collections::BTreeSet,
 	fs,
 	path::{Path, PathBuf},
 };
@@ -140,71 +141,105 @@ pub fn gzip_compress(input: &[u8]) -> Vec<u8> {
 	out
 }
 
-/// Recursively packs files from `input_dir` into an `AWBP` v1 binary buffer.
+/// One input directory mounted at a URL prefix inside an `AWBP` v1 pack.
+#[derive(Debug, Clone, Copy)]
+pub struct WebSource<'a> {
+	/// Route prefix where files from `dir` are mounted (`"/"` or `"/docs"`).
+	pub mount_prefix: &'a str,
+	/// Local directory containing files to pack.
+	pub dir: &'a Path,
+}
+
+fn normalize_mount_prefix(prefix: &str) -> Result<String, String> {
+	let trimmed = prefix.trim().trim_end_matches('/');
+	if trimmed.is_empty() {
+		return Ok("/".to_owned());
+	}
+	if !trimmed.starts_with('/') {
+		return Err(format!("mount_prefix '{prefix}' must start with '/'"));
+	}
+	Ok(trimmed.to_owned())
+}
+
+/// Packs one or more directories mounted at distinct URL prefixes into a
+/// single `AWBP` v1 binary buffer.
 ///
-/// Dotfiles are skipped. `index.html` at the directory root maps to `"/"`.
-/// When `gzip` is true, compressible assets are stored gzip-encoded if doing
-/// so reduces their byte length.
-pub fn pack_web_directory(
-	input_dir: &Path,
+/// For the root prefix (`"/"`), `index.html` maps to `"/"`. For non-root
+/// prefixes (e.g. `"/docs"`), every file is mounted under `<prefix>/<rel>`.
+/// Duplicate routes across sources are rejected.
+pub fn pack_web_sources(
+	sources: &[WebSource<'_>],
 	gzip: bool,
 ) -> Result<(Vec<u8>, Vec<WebPackEntry>), String> {
-	if !input_dir.is_dir() {
-		return Err(format!(
-			"input_dir '{}' is not a directory",
-			input_dir.display()
-		));
+	if sources.is_empty() {
+		return Err("no web asset source directories provided".to_owned());
 	}
 
-	let mut files = Vec::new();
-	collect_files_recursive(input_dir, &mut files)?;
-	files.sort();
+	let mut seen_routes = BTreeSet::new();
+	let mut prepared: Vec<(String, WebContentType, WebEncoding, Vec<u8>, u32)> = Vec::new();
 
-	if files.is_empty() {
-		return Err(format!(
-			"no web asset files found in {}",
-			input_dir.display()
-		));
-	}
-
-	let mut prepared: Vec<(String, WebContentType, WebEncoding, Vec<u8>, u32)> =
-		Vec::with_capacity(files.len());
-	for path in files {
-		let rel = path
-			.strip_prefix(input_dir)
-			.map_err(|e| format!("failed to strip prefix on {}: {e}", path.display()))?;
-		let rel_unix = rel
-			.components()
-			.map(|c| c.as_os_str().to_string_lossy().into_owned())
-			.collect::<Vec<_>>()
-			.join("/");
-		let route = if rel_unix == "index.html" {
-			"/".to_owned()
-		} else {
-			format!("/{rel_unix}")
-		};
-		if route.len() > MAX_ROUTE_LEN {
+	for source in sources {
+		if !source.dir.is_dir() {
 			return Err(format!(
-				"route '{route}' exceeds MAX_ROUTE_LEN ({MAX_ROUTE_LEN} bytes)"
+				"input_dir '{}' is not a directory",
+				source.dir.display()
 			));
 		}
+		let prefix = normalize_mount_prefix(source.mount_prefix)?;
 
-		let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-		let content_type = WebContentType::from_extension(ext);
-		let raw = fs::read(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+		let mut files = Vec::new();
+		collect_files_recursive(source.dir, &mut files)?;
+		files.sort();
 
-		let (encoding, payload) = if gzip && content_type.is_compressible() {
-			let gz = gzip_compress(&raw);
-			if gz.len() < raw.len() {
-				(WebEncoding::Gzip, gz)
+		for path in files {
+			let rel = path
+				.strip_prefix(source.dir)
+				.map_err(|e| format!("failed to strip prefix on {}: {e}", path.display()))?;
+			let rel_unix = rel
+				.components()
+				.map(|c| c.as_os_str().to_string_lossy().into_owned())
+				.collect::<Vec<_>>()
+				.join("/");
+			let route = if prefix == "/" {
+				if rel_unix == "index.html" {
+					"/".to_owned()
+				} else {
+					format!("/{rel_unix}")
+				}
+			} else {
+				format!("{prefix}/{rel_unix}")
+			};
+			if route.len() > MAX_ROUTE_LEN {
+				return Err(format!(
+					"route '{route}' exceeds MAX_ROUTE_LEN ({MAX_ROUTE_LEN} bytes)"
+				));
+			}
+			if !seen_routes.insert(route.clone()) {
+				return Err(format!("duplicate AWBP route '{route}' across sources"));
+			}
+
+			let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+			let content_type = WebContentType::from_extension(ext);
+			let raw =
+				fs::read(&path).map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+
+			let (encoding, payload) = if gzip && content_type.is_compressible() {
+				let gz = gzip_compress(&raw);
+				if gz.len() < raw.len() {
+					(WebEncoding::Gzip, gz)
+				} else {
+					(WebEncoding::Identity, raw)
+				}
 			} else {
 				(WebEncoding::Identity, raw)
-			}
-		} else {
-			(WebEncoding::Identity, raw)
-		};
-		let crc32 = crc32_ieee(&payload);
-		prepared.push((route, content_type, encoding, payload, crc32));
+			};
+			let crc32 = crc32_ieee(&payload);
+			prepared.push((route, content_type, encoding, payload, crc32));
+		}
+	}
+
+	if prepared.is_empty() {
+		return Err("no web asset files found in provided source directories".to_owned());
 	}
 
 	let entry_count = u16::try_from(prepared.len())
@@ -263,6 +298,24 @@ pub fn pack_web_directory(
 	}
 
 	Ok((out, entries))
+}
+
+/// Recursively packs files from `input_dir` into an `AWBP` v1 binary buffer.
+///
+/// Dotfiles are skipped. `index.html` at the directory root maps to `"/"`.
+/// When `gzip` is true, compressible assets are stored gzip-encoded if doing
+/// so reduces their byte length.
+pub fn pack_web_directory(
+	input_dir: &Path,
+	gzip: bool,
+) -> Result<(Vec<u8>, Vec<WebPackEntry>), String> {
+	pack_web_sources(
+		&[WebSource {
+			mount_prefix: "/",
+			dir: input_dir,
+		}],
+		gzip,
+	)
 }
 
 /// Parses and CRC-validates an existing `AWBP` v1 web asset pack.
@@ -446,5 +499,77 @@ mod tests {
 		assert!(inspect_web_pack(&corrupted).is_err());
 
 		let _ = fs::remove_dir_all(&dir);
+	}
+
+	#[test]
+	fn merges_multiple_sources_and_rejects_duplicate_routes() {
+		let base = std::env::temp_dir().join(format!("sdk_awbp_merge_{}", std::process::id()));
+		let web_dir = base.join("web");
+		let docs_dir = base.join("swagger");
+		let _ = fs::remove_dir_all(&base);
+		fs::create_dir_all(&web_dir).expect("mkdir web");
+		fs::create_dir_all(&docs_dir).expect("mkdir docs");
+		fs::write(web_dir.join("index.html"), b"<html>app</html>").expect("write app");
+		fs::write(docs_dir.join("index.html"), b"<html>swagger</html>").expect("write docs");
+		fs::write(docs_dir.join("swagger-ui.css"), b".swagger-ui{}").expect("write css");
+
+		let (pack, entries) = pack_web_sources(
+			&[
+				WebSource {
+					mount_prefix: "/",
+					dir: &web_dir,
+				},
+				WebSource {
+					mount_prefix: "/docs/",
+					dir: &docs_dir,
+				},
+			],
+			true,
+		)
+		.expect("pack merged");
+		assert_eq!(entries.len(), 3);
+		assert_eq!(entries[0].route, "/");
+		assert_eq!(entries[1].route, "/docs/index.html");
+		assert_eq!(entries[2].route, "/docs/swagger-ui.css");
+		assert_eq!(inspect_web_pack(&pack).expect("inspect"), entries);
+
+		let dup = pack_web_sources(
+			&[
+				WebSource {
+					mount_prefix: "/docs",
+					dir: &docs_dir,
+				},
+				WebSource {
+					mount_prefix: "/docs/",
+					dir: &docs_dir,
+				},
+			],
+			false,
+		);
+		assert!(dup.is_err());
+
+		let _ = fs::remove_dir_all(&base);
+	}
+
+	#[test]
+	fn packs_sdk_swagger_dist_directory() {
+		let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+		let swagger_dist = manifest_dir.join("../../../resources/swagger/dist");
+		let (pack, entries) = pack_web_sources(
+			&[WebSource {
+				mount_prefix: "/docs",
+				dir: &swagger_dist,
+			}],
+			true,
+		)
+		.expect("pack swagger dist");
+		assert!(entries.iter().any(|e| e.route == "/docs/index.html"));
+		assert!(entries.iter().any(|e| e.route == "/docs/swagger-ui.css"));
+		assert!(
+			entries
+				.iter()
+				.any(|e| e.route == "/docs/swagger-ui-bundle.js")
+		);
+		assert_eq!(inspect_web_pack(&pack).expect("inspect"), entries);
 	}
 }

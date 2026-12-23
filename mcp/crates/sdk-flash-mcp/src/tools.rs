@@ -22,6 +22,23 @@ pub struct SdkWebMetadata {
 	pub dist_dir: PathBuf,
 	/// Whether to gzip-compress compressible assets (default `true`).
 	pub gzip: bool,
+	/// Whether to merge the SDK's `resources/swagger/dist` bundle into this
+	/// `web` partition (default `false`).
+	pub swagger: bool,
+	/// Route prefix for merged Swagger UI assets (default `"/docs"`).
+	pub swagger_prefix: String,
+}
+
+/// Declarative dedicated Swagger UI packaging metadata from
+/// `[package.metadata.sdk.swagger]`.
+#[derive(Debug)]
+pub struct SdkSwaggerMetadata {
+	/// Target partition label in `partitions.csv` (default `"swagger"`).
+	pub partition: String,
+	/// Route prefix where Swagger UI files are mounted (default `"/docs"`).
+	pub prefix: String,
+	/// Whether to gzip-compress compressible assets (default `true`).
+	pub gzip: bool,
 }
 
 /// Parsed row from an ESP-IDF `partitions.csv` file.
@@ -64,6 +81,8 @@ pub struct ProjectFlashConfig {
 	pub baud: Option<u32>,
 	/// Optional declarative web UI packaging config.
 	pub web: Option<SdkWebMetadata>,
+	/// Optional dedicated Swagger UI partition packaging config.
+	pub swagger: Option<SdkSwaggerMetadata>,
 }
 
 /// Discovers `Cargo.toml` metadata and `.cargo/config.toml` settings.
@@ -114,11 +133,43 @@ pub fn inspect_project_flash_config(project_root: &Path) -> ProjectFlashConfig {
 					.get("gzip")
 					.and_then(toml::Value::as_bool)
 					.unwrap_or(true);
+				let swagger = web
+					.get("swagger")
+					.and_then(toml::Value::as_bool)
+					.unwrap_or(false);
+				let swagger_prefix = web
+					.get("swagger_prefix")
+					.and_then(toml::Value::as_str)
+					.unwrap_or("/docs")
+					.to_owned();
 				cfg.web = Some(SdkWebMetadata {
 					partition,
 					source_dir,
 					build_command,
 					dist_dir,
+					gzip,
+					swagger,
+					swagger_prefix,
+				});
+			}
+			if let Some(sw) = sdk_meta.get("swagger") {
+				let partition = sw
+					.get("partition")
+					.and_then(toml::Value::as_str)
+					.unwrap_or("swagger")
+					.to_owned();
+				let prefix = sw
+					.get("prefix")
+					.and_then(toml::Value::as_str)
+					.unwrap_or("/docs")
+					.to_owned();
+				let gzip = sw
+					.get("gzip")
+					.and_then(toml::Value::as_bool)
+					.unwrap_or(true);
+				cfg.swagger = Some(SdkSwaggerMetadata {
+					partition,
+					prefix,
 					gzip,
 				});
 			}
@@ -390,5 +441,45 @@ web, data, spiffs, 0x615000, 0x80000, readonly
 		assert!(rows[1].read_only);
 		assert_eq!(rows[1].offset, 0x615000);
 		assert_eq!(rows[1].size, 0x80000);
+	}
+
+	#[test]
+	fn parses_web_swagger_and_dedicated_swagger_metadata() {
+		let dir = std::env::temp_dir().join(format!("sdk_flash_meta_{}", std::process::id()));
+		let _ = fs::remove_dir_all(&dir);
+		fs::create_dir_all(&dir).expect("mkdir");
+		fs::write(
+			dir.join("Cargo.toml"),
+			r#"
+[package]
+name = "demo-fw"
+version = "0.1.0"
+
+[package.metadata.sdk]
+chip = "esp32s3"
+
+[package.metadata.sdk.web]
+dist_dir = "web/dist"
+swagger = true
+swagger_prefix = "/api/docs"
+
+[package.metadata.sdk.swagger]
+partition = "swagger_ui"
+prefix = "/swagger"
+gzip = false
+"#,
+		)
+		.expect("write Cargo.toml");
+
+		let cfg = inspect_project_flash_config(&dir);
+		let web = cfg.web.expect("web metadata");
+		assert!(web.swagger);
+		assert_eq!(web.swagger_prefix, "/api/docs");
+		let sw = cfg.swagger.expect("swagger metadata");
+		assert_eq!(sw.partition, "swagger_ui");
+		assert_eq!(sw.prefix, "/swagger");
+		assert!(!sw.gzip);
+
+		let _ = fs::remove_dir_all(&dir);
 	}
 }

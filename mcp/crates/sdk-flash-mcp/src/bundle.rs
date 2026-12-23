@@ -4,9 +4,15 @@
 use crate::tools::{
 	inspect_project_flash_config, parse_partitions_csv_rows, run_compact_command, run_shell_command,
 };
-use sdk_mcp_core::awbp::{crc32_ieee, pack_web_directory};
+use sdk_mcp_core::{
+	awbp::{WebSource, crc32_ieee, pack_web_sources},
+	resolve_sdk_root, resolve_sdk_root_from_project,
+};
 use serde::{Deserialize, Serialize};
-use std::{fs, path::PathBuf};
+use std::{
+	fs,
+	path::{Path, PathBuf},
+};
 
 /// 4-byte magic identifying an `AFWB` single-archive firmware bundle.
 pub const MAGIC: &[u8; 4] = b"AFWB";
@@ -261,6 +267,22 @@ pub fn export_merged_factory_bin(bytes: &[u8]) -> Result<Vec<u8>, String> {
 	Ok(image)
 }
 
+fn resolve_swagger_dist_dir(project_root: &Path) -> Result<PathBuf, String> {
+	let sdk_root = match resolve_sdk_root_from_project(project_root) {
+		Some(root) => root,
+		None => resolve_sdk_root(None)
+			.map_err(|e| format!("failed to resolve SDK root for Swagger assets: {e}"))?,
+	};
+	let dist = sdk_root.join("resources/swagger/dist");
+	if !dist.is_dir() {
+		return Err(format!(
+			"Swagger dist directory not found at {}",
+			dist.display()
+		));
+	}
+	Ok(dist)
+}
+
 /// Builds the web UI (if configured), builds the firmware ELF, creates the
 /// ESP-IDF app image, and writes a single `.fwpack` (`AFWB` v1) archive.
 pub async fn pack_firmware_bundle(opts: &PackFirmwareOptions) -> Result<PackReport, String> {
@@ -327,6 +349,39 @@ pub async fn pack_firmware_bundle(opts: &PackFirmwareOptions) -> Result<PackRepo
 		None
 	};
 
+	if let (Some(web), Some(sw)) = (&cfg.web, &cfg.swagger)
+		&& web.swagger
+		&& web.partition == sw.partition
+	{
+		return Err(format!(
+			"conflicting Swagger config: both [package.metadata.sdk.web] (swagger=true) and [package.metadata.sdk.swagger] target partition '{}'",
+			web.partition
+		));
+	}
+
+	let swagger_partition = if let Some(sw) = &cfg.swagger {
+		let part = rows
+			.iter()
+			.find(|r| r.name == sw.partition)
+			.ok_or_else(|| {
+				format!(
+					"swagger partition '{}' not found in {}",
+					sw.partition,
+					pt_path.display()
+				)
+			})?;
+		if !part.read_only {
+			return Err(format!(
+				"swagger partition '{}' in {} must include the 'readonly' flag",
+				sw.partition,
+				pt_path.display()
+			));
+		}
+		Some((sw, part))
+	} else {
+		None
+	};
+
 	let mut save_args: Vec<String> = vec![
 		"-S".to_owned(),
 		"save-image".to_owned(),
@@ -356,12 +411,23 @@ pub async fn pack_firmware_bundle(opts: &PackFirmwareOptions) -> Result<PackRepo
 				lines.push(format!("web-build: {cmd} (cwd: {})", cwd.display()));
 			}
 			lines.push(format!(
-				"web-pack: AWBP v1 from {} (gzip={}) -> '{}' at 0x{:X} (max {} B, readonly)",
+				"web-pack: AWBP v1 from {}{} (gzip={}) -> '{}' at 0x{:X} (max {} B, readonly)",
 				web.dist_dir.display(),
+				if web.swagger {
+					format!(" + swagger@{}", web.swagger_prefix)
+				} else {
+					String::new()
+				},
 				web.gzip,
 				part.name,
 				part.offset,
 				part.size
+			));
+		}
+		if let Some((sw, part)) = swagger_partition {
+			lines.push(format!(
+				"swagger-pack: AWBP v1 resources/swagger/dist@{} (gzip={}) -> '{}' at 0x{:X} (max {} B, readonly)",
+				sw.prefix, sw.gzip, part.name, part.offset, part.size
 			));
 		}
 		if !opts.skip_rust_build {
@@ -390,7 +456,22 @@ pub async fn pack_firmware_bundle(opts: &PackFirmwareOptions) -> Result<PackRepo
 			run_shell_command(cmd, cwd).await?;
 			lines.push(format!("web-build: ok ({cmd})"));
 		}
-		let (awbp_bytes, entries) = pack_web_directory(&web.dist_dir, web.gzip)?;
+		let swagger_dir = if web.swagger {
+			Some(resolve_swagger_dist_dir(&opts.project_root)?)
+		} else {
+			None
+		};
+		let mut sources = vec![WebSource {
+			mount_prefix: "/",
+			dir: &web.dist_dir,
+		}];
+		if let Some(ref sw_dir) = swagger_dir {
+			sources.push(WebSource {
+				mount_prefix: &web.swagger_prefix,
+				dir: sw_dir,
+			});
+		}
+		let (awbp_bytes, entries) = pack_web_sources(&sources, web.gzip)?;
 		if (awbp_bytes.len() as u64) > part.size {
 			return Err(format!(
 				"packed AWBP ({} B) exceeds '{}' partition size ({} B)",
@@ -400,10 +481,11 @@ pub async fn pack_firmware_bundle(opts: &PackFirmwareOptions) -> Result<PackRepo
 			));
 		}
 		lines.push(format!(
-			"web-pack: {} route(s), {} B (gzip={}, readonly) -> '{}' @ 0x{:X}",
+			"web-pack: {} route(s), {} B (gzip={}, swagger={}, readonly) -> '{}' @ 0x{:X}",
 			entries.len(),
 			awbp_bytes.len(),
 			web.gzip,
+			web.swagger,
 			part.name,
 			part.offset
 		));
@@ -411,6 +493,37 @@ pub async fn pack_firmware_bundle(opts: &PackFirmwareOptions) -> Result<PackRepo
 	} else {
 		None
 	};
+
+	let swagger_payload: Option<(String, u64, Vec<u8>)> =
+		if let Some((sw, part)) = swagger_partition {
+			let sw_dir = resolve_swagger_dist_dir(&opts.project_root)?;
+			let (awbp_bytes, entries) = pack_web_sources(
+				&[WebSource {
+					mount_prefix: &sw.prefix,
+					dir: &sw_dir,
+				}],
+				sw.gzip,
+			)?;
+			if (awbp_bytes.len() as u64) > part.size {
+				return Err(format!(
+					"packed Swagger AWBP ({} B) exceeds '{}' partition size ({} B)",
+					awbp_bytes.len(),
+					part.name,
+					part.size
+				));
+			}
+			lines.push(format!(
+				"swagger-pack: {} route(s), {} B (gzip={}, readonly) -> '{}' @ 0x{:X}",
+				entries.len(),
+				awbp_bytes.len(),
+				sw.gzip,
+				part.name,
+				part.offset
+			));
+			Some((part.name.as_str().to_owned(), part.offset, awbp_bytes))
+		} else {
+			None
+		};
 
 	if !opts.skip_rust_build {
 		let build_args = if opts.release {
@@ -459,6 +572,9 @@ pub async fn pack_firmware_bundle(opts: &PackFirmwareOptions) -> Result<PackRepo
 
 	let mut payloads: Vec<(&str, u64, &[u8])> = vec![("app_image", 0, &app_bytes)];
 	if let Some((name, offset, data)) = &web_payload {
+		payloads.push((name.as_str(), *offset, data.as_slice()));
+	}
+	if let Some((name, offset, data)) = &swagger_payload {
 		payloads.push((name.as_str(), *offset, data.as_slice()));
 	}
 

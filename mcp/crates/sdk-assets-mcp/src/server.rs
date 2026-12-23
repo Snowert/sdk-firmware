@@ -11,8 +11,8 @@ use rmcp::{
 use schemars::JsonSchema;
 use sdk_mcp_core::{
 	SdkStore,
-	awbp::{inspect_web_pack, pack_web_directory},
-	ok_text, resolve_sdk_root_from_project,
+	awbp::{WebSource, inspect_web_pack, pack_web_sources},
+	ok_text, resolve_sdk_root, resolve_sdk_root_from_project,
 	response::{ResponseBudget, clamp_max_chars},
 	tool_err,
 };
@@ -57,7 +57,17 @@ struct InspectAssetPackParams {
 #[derive(Deserialize, JsonSchema)]
 struct PackWebAssetsParams {
 	/// Directory containing built web UI assets (e.g. `resources/web`).
-	input_dir: String,
+	/// Optional when `include_swagger` is `true`.
+	#[serde(default)]
+	input_dir: Option<String>,
+	/// Include the SDK's official `resources/swagger/dist` bundle (default
+	/// `false`).
+	#[serde(default)]
+	include_swagger: Option<bool>,
+	/// Mount prefix for Swagger UI assets when `include_swagger` is `true`
+	/// (default `"/docs"`).
+	#[serde(default)]
+	swagger_prefix: Option<String>,
 	/// Optional output `.bin` path for the `AWBP` pack (preview if omitted).
 	#[serde(default)]
 	output_bin: Option<String>,
@@ -197,15 +207,54 @@ impl SdkAssetsServer {
 	}
 
 	#[tool(
-		description = "Pack a built web UI directory into an AWBP v1 (optionally gzipped) read-only web asset pack for sdk-firmware::net::http::web_assets."
+		description = "Pack one or more web UI directories (and optionally the SDK's official Swagger UI bundle) into an AWBP v1 (optionally gzipped) read-only web asset pack for sdk-firmware::net::http::web_assets."
 	)]
 	async fn sdk_pack_web_assets(
 		&self,
 		Parameters(params): Parameters<PackWebAssetsParams>,
 	) -> CallToolResult {
-		let input_dir = PathBuf::from(params.input_dir.trim());
 		let gzip = params.gzip.unwrap_or(true);
-		let (bytes, entries) = match pack_web_directory(&input_dir, gzip) {
+		let include_swagger = params.include_swagger.unwrap_or(false);
+		let swagger_prefix = params
+			.swagger_prefix
+			.as_deref()
+			.map(str::trim)
+			.filter(|s| !s.is_empty())
+			.unwrap_or("/docs");
+
+		let input_path = params
+			.input_dir
+			.as_deref()
+			.map(str::trim)
+			.filter(|s| !s.is_empty())
+			.map(PathBuf::from);
+		let swagger_path = if include_swagger {
+			match resolve_sdk_root(None) {
+				Ok(root) => Some(root.join("resources/swagger/dist")),
+				Err(e) => return tool_err(format!("failed to resolve SDK root for swagger: {e}")),
+			}
+		} else {
+			None
+		};
+
+		let mut sources = Vec::new();
+		if let Some(ref dir) = input_path {
+			sources.push(WebSource {
+				mount_prefix: "/",
+				dir,
+			});
+		}
+		if let Some(ref dir) = swagger_path {
+			sources.push(WebSource {
+				mount_prefix: swagger_prefix,
+				dir,
+			});
+		}
+		if sources.is_empty() {
+			return tool_err("provide input_dir or set include_swagger=true");
+		}
+
+		let (bytes, entries) = match pack_web_sources(&sources, gzip) {
 			Ok(res) => res,
 			Err(e) => return tool_err(e),
 		};
