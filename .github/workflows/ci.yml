@@ -70,16 +70,41 @@ jobs:
         run: |
           curl -fsSL https://github.com/esp-rs/espup/releases/latest/download/espup-x86_64-unknown-linux-gnu -o /usr/local/bin/espup
           chmod +x /usr/local/bin/espup
-          espup install --targets esp32s3 --std=false
+          espup install --targets esp32s3 --export-file "$HOME/export-esp.sh"
 
       - name: Check sdk-firmware for ESP32-S3
         shell: bash
         run: |
           source "$HOME/export-esp.sh"
-          cargo +esp check --target xtensa-esp32s3-none-elf -Z build-std=core,alloc --features "all,chip-esp32s3"
+          cargo +esp check --target xtensa-esp32s3-none-elf -Z build-std=core,alloc --no-default-features --features "all,chip-esp32s3"
 
       - name: Clippy sdk-firmware for ESP32-S3
         shell: bash
         run: |
           source "$HOME/export-esp.sh"
-          cargo +esp clippy --lib --target xtensa-esp32s3-none-elf -Z build-std=core,alloc --features "all,chip-esp32s3" -- -D warnings
+          cargo +esp clippy --lib --target xtensa-esp32s3-none-elf -Z build-std=core,alloc --no-default-features --features "all,chip-esp32s3" -- -D warnings
+
+  esp32c6-riscv:
+    name: ESP32-C6 (RISC-V) Check & Clippy
+    runs-on: ubuntu-latest
+    env:
+      RISCV_FEATURES: >-
+        logging-esp-uart,metrics-heap,led-ws2812,display-ssd1306-mono,media-assets,wifi-provisioning-manager,wifi-ap-dns,storage-records,net-http-swagger,net-dhcp,net-ntp,lighting-gamma,system-reset-button,audio-i2s-mp3,audio-i2s-tone,psram-allocator,board-pins,chip-esp32c6
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: riscv32imac-unknown-none-elf
+          components: rust-src, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+          shared-key: 'esp32c6'
+
+      - name: Check sdk-firmware for ESP32-C6
+        run: cargo check --target riscv32imac-unknown-none-elf -Z build-std=core,alloc --no-default-features --features "$RISCV_FEATURES"
+
+      - name: Clippy sdk-firmware for ESP32-C6
+        run: cargo clippy --lib --target riscv32imac-unknown-none-elf -Z build-std=core,alloc --no-default-features --features "$RISCV_FEATURES" -- -D warnings
