@@ -82,7 +82,12 @@ pub async fn run_clippy(
 			"warnings",
 		]);
 	} else {
-		cmd.args(["clippy", "--all-targets", "--message-format=json"]);
+		let target_flag = if is_no_std_consumer(project_root) {
+			"--bins"
+		} else {
+			"--all-targets"
+		};
+		cmd.args(["clippy", target_flag, "--message-format=json"]);
 		if let Some(f) = features
 			&& !f.trim().is_empty()
 		{
@@ -178,6 +183,22 @@ pub fn parse_clippy_json(stdout: &str) -> Vec<ClippyDiagnostic> {
 	}
 
 	seen.into_iter().collect()
+}
+
+fn is_no_std_consumer(project_root: &Path) -> bool {
+	let main_rs = project_root.join("src").join("main.rs");
+	if let Ok(content) = std::fs::read_to_string(&main_rs)
+		&& content.contains("#![no_std]")
+	{
+		return true;
+	}
+	let cargo_toml = project_root.join("Cargo.toml");
+	if let Ok(content) = std::fs::read_to_string(&cargo_toml)
+		&& content.contains("[package.metadata.sdk]")
+	{
+		return true;
+	}
+	false
 }
 
 fn target_for_chip(chip: &str) -> Result<&'static str, String> {
