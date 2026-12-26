@@ -23,7 +23,7 @@ jobs:
     name: Host Tests, Clippy & MCP
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -57,7 +57,7 @@ jobs:
     name: ESP32-S3 Check & Clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -91,7 +91,7 @@ jobs:
       RISCV_FEATURES: >-
         logging-esp-uart,metrics-heap,led-ws2812,display-ssd1306-mono,media-assets,wifi-provisioning-manager,wifi-ap-dns,storage-records,net-http-swagger,net-dhcp,net-ntp,lighting-gamma,system-reset-button,audio-i2s-mp3,audio-i2s-tone,psram-allocator,board-pins,chip-esp32c6
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dtolnay/rust-toolchain@nightly
         with:
