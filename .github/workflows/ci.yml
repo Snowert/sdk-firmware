@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOST_FEATURES: >-
+    net-http,net-http-server,net-http-assets,net-http-openapi,net-http-swagger,net-dhcp,net-ntp,display-text-scroll,media-gif,lighting-gamma,psram-allocator,audio-mp3,audio-tone,pins-build
+
+jobs:
+  host-and-mcp:
+    name: Host Tests, Clippy & MCP
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            mcp -> mcp/target
+
+      - name: Run SDK host unit tests
+        run: cargo test --features "$HOST_FEATURES"
+
+      - name: Run Clippy on SDK host features
+        run: cargo clippy --lib --features "$HOST_FEATURES" -- -D warnings
+
+      - name: Run Clippy on MCP workspace
+        run: cargo clippy --manifest-path mcp/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Run MCP workspace tests
+        run: cargo test --manifest-path mcp/Cargo.toml --workspace
+
+      - name: Build sdk-lint-mcp CLI
+        run: cargo build --manifest-path mcp/Cargo.toml --bin sdk-lint-mcp
+
+      - name: Run dynamic SDK lint rules
+        run: ./mcp/target/debug/sdk-lint-mcp --check --sdk-root . --project .
+
+  esp32s3:
+    name: ESP32-S3 Check & Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+          shared-key: 'esp32s3'
+
+      - name: Install espup and Xtensa toolchain
+        run: |
+          curl -fsSL https://github.com/esp-rs/espup/releases/latest/download/espup-x86_64-unknown-linux-gnu -o /usr/local/bin/espup
+          chmod +x /usr/local/bin/espup
+          espup install --targets esp32s3 --std=false
+
+      - name: Check sdk-firmware for ESP32-S3
+        shell: bash
+        run: |
+          source "$HOME/export-esp.sh"
+          cargo +esp check --target xtensa-esp32s3-none-elf -Z build-std=core,alloc --features "all,chip-esp32s3"
+
+      - name: Clippy sdk-firmware for ESP32-S3
+        shell: bash
+        run: |
+          source "$HOME/export-esp.sh"
+          cargo +esp clippy --lib --target xtensa-esp32s3-none-elf -Z build-std=core,alloc --features "all,chip-esp32s3" -- -D warnings

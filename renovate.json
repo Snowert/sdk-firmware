@@ -1,0 +1,43 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "Europe/Paris",
+  "schedule": ["before 6am on Monday"],
+  "prConcurrentLimit": 5,
+  "minimumReleaseAge": "3 days",
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "description": "Ne pas modifier automatiquement les crates esp-hal épinglées par révision git (piloté via sdk-upgrade)",
+      "matchPackageNames": [
+        "esp-hal",
+        "esp-sync",
+        "esp-alloc",
+        "esp-radio",
+        "esp-bootloader-esp-idf",
+        "esp-rom-sys"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Grouper les mises à jour Embassy",
+      "groupName": "Embassy",
+      "matchPackageNames": ["embassy-*"]
+    },
+    {
+      "description": "Isoler et grouper les dépendances du workspace MCP",
+      "groupName": "MCP Server",
+      "matchFileNames": ["mcp/**"]
+    },
+    {
+      "description": "Grouper les dépendances des crates proc-macro / build",
+      "groupName": "SDK Macros",
+      "matchFileNames": ["crates/**"]
+    },
+    {
+      "description": "Grouper les mises à jour des GitHub Actions",
+      "groupName": "GitHub Actions",
+      "matchManagers": ["github-actions"]
+    }
+  ]
+}
