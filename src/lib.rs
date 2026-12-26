@@ -52,6 +52,12 @@ pub mod psram;
 #[cfg(feature = "system-reset-button")]
 pub mod system;
 
+#[cfg(feature = "i2c-shared")]
+pub mod i2c;
+
+#[cfg(feature = "rtc-ds3231")]
+pub mod rtc;
+
 #[cfg(any(feature = "board-pins", feature = "pins-build"))]
 pub mod pins;
 

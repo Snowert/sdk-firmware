@@ -66,7 +66,7 @@ led-ws2812 = ["dep:esp-hal"]
 
 # SSD1306 I2C OLED driver: bufferless text mode plus a buffered graphics adapter. Any chip with
 # esp-hal I2C support.
-display-ssd1306-mono = ["dep:esp-hal", "dep:ssd1306", "dep:embedded-graphics", "dep:embassy-sync", "dep:esp-sync"]
+display-ssd1306-mono = ["dep:esp-hal", "dep:ssd1306", "dep:embedded-graphics", "dep:embedded-hal", "dep:embassy-sync", "dep:esp-sync"]
 
 # Hardware-agnostic fixed-width character-grid text scrolling (banners, text-overflow scrolling).
 display-text-scroll = []
@@ -149,13 +149,19 @@ audio-i2s-tone = ["audio-tone", "audio-i2s"]
 # chip/vendor dependency: it only manages a raw pointer/size the firmware already mapped.
 psram-allocator = ["dep:critical-section"]
 
+# Hardware-agnostic task-safe sharing of a single blocking `embedded_hal::i2c::I2c` bus.
+i2c-shared = ["dep:embedded-hal", "dep:embassy-sync"]
+
+# Hardware-agnostic DS3231 I2C real-time clock driver and UTC calendar conversion helpers.
+rtc-ds3231 = ["dep:embedded-hal"]
+
 # Declarative board GPIO mapping (`pins.json` -> `board_pins!()` + `take_board_pins!()`).
 board-pins = ["dep:esp-hal"]
 # Host-side `build.rs` generator for `pins.json` (used in `[build-dependencies]`).
 pins-build = []
 
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-http-openapi", "net-http-swagger", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "board-pins"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-http-openapi", "net-http-swagger", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "i2c-shared", "rtc-ds3231", "board-pins"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

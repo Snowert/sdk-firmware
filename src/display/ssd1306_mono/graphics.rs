@@ -9,27 +9,29 @@ use embedded_graphics::{
 	pixelcolor::{BinaryColor, Rgb888, RgbColor},
 };
 
+use esp_hal::{Blocking, i2c::master::I2c};
+
 /// Adapts this monochrome panel to the RGB888 `embedded-graphics` `DrawTarget`
 /// used by generic graphics/animation code (e.g.
 /// [`crate::media::gif::animate`]), thresholding each pixel's luma into on/off.
-pub struct GraphicsAdapter<'a> {
+pub struct GraphicsAdapter<'a, I = I2c<'static, Blocking>> {
 	/// The buffered display being adapted.
-	pub display: &'a mut GraphicsDisplay,
+	pub display: &'a mut GraphicsDisplay<I>,
 }
 
-impl OriginDimensions for GraphicsAdapter<'_> {
+impl<I: embedded_hal::i2c::I2c> OriginDimensions for GraphicsAdapter<'_, I> {
 	fn size(&self) -> Size {
 		self.display.size()
 	}
 }
 
-impl DrawTarget for GraphicsAdapter<'_> {
+impl<I: embedded_hal::i2c::I2c> DrawTarget for GraphicsAdapter<'_, I> {
 	type Color = Rgb888;
 	type Error = core::convert::Infallible;
 
-	fn draw_iter<I>(&mut self, pixels: I) -> Result<(), Self::Error>
+	fn draw_iter<It>(&mut self, pixels: It) -> Result<(), Self::Error>
 	where
-		I: IntoIterator<Item = Pixel<Rgb888>>,
+		It: IntoIterator<Item = Pixel<Rgb888>>,
 	{
 		for Pixel(point, color) in pixels {
 			if point.x < 0 || point.y < 0 {
@@ -46,12 +48,12 @@ impl DrawTarget for GraphicsAdapter<'_> {
 }
 
 /// Clears the panel and flushes it to hardware.
-pub fn clear(display: &mut GraphicsDisplay) {
+pub fn clear<I: embedded_hal::i2c::I2c>(display: &mut GraphicsDisplay<I>) {
 	let _ = display.clear(BinaryColor::Off);
 	let _ = display.flush();
 }
 
 /// Flushes buffered graphics content to hardware.
-pub fn flush(display: &mut GraphicsDisplay) {
+pub fn flush<I: embedded_hal::i2c::I2c>(display: &mut GraphicsDisplay<I>) {
 	let _ = display.flush();
 }
