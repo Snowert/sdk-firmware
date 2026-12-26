@@ -12,7 +12,10 @@ pub mod driver;
 pub mod graphics;
 pub mod text;
 
-pub use driver::{DisplayError, GraphicsDisplay, TextDisplay, init_graphics, init_text};
+pub use driver::{
+	DisplayError, GraphicsDisplay, TextDisplay, init_graphics, init_graphics_on_i2c,
+	init_graphics_on_i2c_with_address, init_text, init_text_on_i2c, init_text_on_i2c_with_address,
+};
 pub use graphics::{GraphicsAdapter, clear, flush};
 pub use text::{
 	GRID_COLS, GRID_ROWS, HAlign, SharedTextDisplay, write_center, write_left, write_right,

@@ -28,6 +28,8 @@ include_paths = [
 	"src/led/color/",
 	"src/led/brightness.rs",
 	"src/display/text/scroll/",
+	"src/i2c/",
+	"src/rtc/ds3231/",
 	"src/media/gif.rs",
 	"src/net/http/",
 	"src/net/dhcp.rs",

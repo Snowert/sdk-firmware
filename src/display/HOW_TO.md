@@ -57,3 +57,6 @@ animate(GIF_BYTES, &mut adapter, &mut delay)?;
   the `display-text-scroll` feature ([`crate::display::text::scroll::Scroller`]) instead of
   writing your own timer logic — it feeds directly into
   [`write_left`]/[`write_center`]/[`write_right`].
+- To share the I2C bus with another peripheral (e.g. a DS3231 RTC), enable `i2c-shared` and call
+  `init_text_on_i2c(shared_bus.device())` (or `init_text_on_i2c_with_address` for `0x3D`); see
+  [`../i2c/HOW_TO.md`](../i2c/HOW_TO.md).

@@ -22,6 +22,8 @@ src/
     ssd1306_mono/         monochrome OLED driver: driver.rs (I2C), text.rs (grid text), graphics.rs (pixels)
     text/
       scroll.rs        driver-independent text scrolling (fully hardware-agnostic)
+  i2c/
+    shared.rs           task-safe shared blocking I2C bus arbitration (fully hardware-agnostic)
   led/
     color.rs              RGB color type + named/hex/RAL parsing (fully hardware-agnostic, always available)
     ws2812.rs             RMT WS2812 driver (any chip with RMT)
@@ -37,6 +39,8 @@ src/
   psram/
     allocator/        fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
     probe.rs          experimental PSRAM probe (esp32/esp32s2/esp32s3 only)
+  rtc/
+    ds3231/             DS3231 I2C RTC driver and UTC calendar conversion (fully hardware-agnostic)
   storage/                ESP-IDF data partitions + Wi-Fi provisioning credential records
   system/
     reset_button.rs  interrupt-driven factory-reset button gestures, reset-action registry, reboot delay
@@ -74,6 +78,8 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | *(always on)*             | `led::color::Color`: RGB type + named/hex/RAL parsing                       | none                          |
 | `led-ws2812`              | WS2812 RMT driver                                                           | any chip with RMT             |
 | `display-ssd1306-mono`    | SSD1306 monochrome OLED: text mode + graphics adapter                       | any chip with I2C             |
+| `i2c-shared`              | Task-safe shared blocking `embedded_hal::i2c::I2c` bus arbitration          | none                          |
+| `rtc-ds3231`              | DS3231 I2C RTC driver and pure-integer UTC calendar/BCD conversion          | none                          |
 | `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling             | none                          |
 | `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`               | none                          |
 | `media-assets`            | Asset packs in data flash, bounded index, fitting, and `RawMono` rendering  | any supported Espressif chip  |

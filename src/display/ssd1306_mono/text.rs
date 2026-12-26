@@ -42,7 +42,12 @@ pub enum HAlign {
 /// Overwrites one full character row, aligning and padding `text` to the grid
 /// width so leftover characters from a previous, longer line never remain on
 /// screen.
-pub fn write_row(display: &mut TextDisplay, row: u8, halign: HAlign, text: &str) {
+pub fn write_row<I: embedded_hal::i2c::I2c>(
+	display: &mut TextDisplay<I>,
+	row: u8,
+	halign: HAlign,
+	text: &str,
+) {
 	let row = row.min(GRID_ROWS - 1);
 	let len = text.len().min(GRID_COLS);
 	let start = match halign {
@@ -64,16 +69,16 @@ pub fn write_row(display: &mut TextDisplay, row: u8, halign: HAlign, text: &str)
 }
 
 /// Writes text left-aligned on the given row.
-pub fn write_left(display: &mut TextDisplay, row: u8, text: &str) {
+pub fn write_left<I: embedded_hal::i2c::I2c>(display: &mut TextDisplay<I>, row: u8, text: &str) {
 	write_row(display, row, HAlign::Left, text);
 }
 
 /// Writes text right-aligned on the given row.
-pub fn write_right(display: &mut TextDisplay, row: u8, text: &str) {
+pub fn write_right<I: embedded_hal::i2c::I2c>(display: &mut TextDisplay<I>, row: u8, text: &str) {
 	write_row(display, row, HAlign::Right, text);
 }
 
 /// Writes text centered on the given row.
-pub fn write_center(display: &mut TextDisplay, row: u8, text: &str) {
+pub fn write_center<I: embedded_hal::i2c::I2c>(display: &mut TextDisplay<I>, row: u8, text: &str) {
 	write_row(display, row, HAlign::Center, text);
 }

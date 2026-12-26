@@ -133,6 +133,8 @@ fn map_goal_to_features(goal: &str) -> &'static [&'static str] {
 		"http" => &["net-http"],
 		"http_server" | "web" | "webserver" => &["net-http-server"],
 		"ntp" | "time" | "clock" => &["net-ntp"],
+		"rtc" | "ds3231" => &["rtc-ds3231"],
+		"i2c" | "i2c_shared" => &["i2c-shared"],
 		"partitions" | "flash" => &["storage-partitions"],
 		"kv" | "table" | "snapshot" | "storage" | "persistent_kv" => &["storage-records"],
 		"psram" | "psram_allocator" => &["psram-allocator"],
