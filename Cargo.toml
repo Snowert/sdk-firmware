@@ -5,14 +5,14 @@ edition = "2024"
 description = "Modular, feature-gated building blocks for Espressif no_std firmwares."
 
 [dependencies]
-esp-hal = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-hal", features = ["unstable", "log-04"], optional = true }
+esp-hal = { git = "https://github.com/esp-rs/esp-hal.git", rev = "8a70d09fe0065d5387dac82e4fbe937e95e496e1", package = "esp-hal", features = ["unstable", "log-04"], optional = true }
 portable-atomic = { version = "1.15.0", default-features = false }
 esp-println = { version = "0.19.0", default-features = false, features = ["uart", "log-04"], optional = true }
-esp-sync = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-sync", optional = true }
+esp-sync = { git = "https://github.com/esp-rs/esp-hal.git", rev = "8a70d09fe0065d5387dac82e4fbe937e95e496e1", package = "esp-sync", optional = true }
 embassy-sync = { version = "0.8.0", optional = true }
-esp-alloc = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-alloc", optional = true }
-esp-radio = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-radio", features = ["wifi", "unstable"], optional = true }
-esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-bootloader-esp-idf", default-features = false, features = ["embedded-storage"], optional = true }
+esp-alloc = { git = "https://github.com/esp-rs/esp-hal.git", rev = "8a70d09fe0065d5387dac82e4fbe937e95e496e1", package = "esp-alloc", optional = true }
+esp-radio = { git = "https://github.com/esp-rs/esp-hal.git", rev = "8a70d09fe0065d5387dac82e4fbe937e95e496e1", package = "esp-radio", features = ["wifi", "unstable"], optional = true }
+esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = "8a70d09fe0065d5387dac82e4fbe937e95e496e1", package = "esp-bootloader-esp-idf", default-features = false, features = ["embedded-storage"], optional = true }
 embassy-net = { version = "0.9.1", default-features = false, features = ["medium-ethernet", "proto-ipv4", "tcp", "udp"], optional = true }
 embassy-time = { version = "0.5.2", optional = true }
 heapless = { version = "0.9.4", optional = true }
@@ -159,4 +159,4 @@ all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono"
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]
-esp-rom-sys = { git = "https://github.com/esp-rs/esp-hal.git", rev = "05690aeccc3c353828d5cc5ca7982fbac7e9b240", package = "esp-rom-sys" }
+esp-rom-sys = { git = "https://github.com/esp-rs/esp-hal.git", rev = "8a70d09fe0065d5387dac82e4fbe937e95e496e1", package = "esp-rom-sys" }

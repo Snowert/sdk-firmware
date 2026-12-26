@@ -113,7 +113,7 @@ pub fn build_scaffold_files(
 		}
 	}
 	let rev = if esp_hal_rev.is_empty() {
-		"05690aeccc3c353828d5cc5ca7982fbac7e9b240"
+		"8a70d09fe0065d5387dac82e4fbe937e95e496e1"
 	} else {
 		esp_hal_rev
 	};

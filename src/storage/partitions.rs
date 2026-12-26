@@ -60,7 +60,7 @@ impl<'a, 'd> DataPartition<'a, 'd> {
 
 	/// Smallest erasable unit of the underlying flash device, in bytes.
 	pub const fn erase_size() -> usize {
-		FlashStorage::ERASE_SIZE
+		FlashStorage::SECTOR_SIZE as usize
 	}
 
 	/// Reads bytes at an offset relative to the partition start.
@@ -133,7 +133,7 @@ pub fn open_data_partition<'a, 'd>(
 	}
 
 	Ok(DataPartition {
-		region: entry.as_flash_region(flash),
+		region: entry.as_flash_region(flash).map_err(PartitionError::Table)?,
 	})
 }
 
@@ -158,7 +158,7 @@ pub fn open_readonly_data_partition<'a, 'd>(
 
 	let read_only = entry.is_read_only();
 	Ok(ReadOnlyDataPartition {
-		region: entry.as_flash_region(flash),
+		region: entry.as_flash_region(flash).map_err(PartitionError::Table)?,
 		read_only,
 	})
 }
