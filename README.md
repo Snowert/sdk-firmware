@@ -33,8 +33,9 @@ src/
   metrics/                Counter/Gauge/formatting (generic) + heap.rs, cpu_xtensa.rs (hardware-specific)
   net/
     dhcp.rs             configurable bounded DHCP responder for static IPv4 networks
-    http/               HTTP/1.1 parser, helpers, and sequential bounded server
+    http/               HTTP/1.1 parser, server, streaming client, and TLS 1.3 adapter
     ntp.rs              NTPv4 client over a caller-owned UDP socket
+  ota/                  dual-slot ESP-IDF OTA writer, SHA-256/Ed25519 verification, HTTPS orchestrator
   logging/                level model (generic) + esp_uart.rs backend (any Espressif chip)
   psram/
     allocator/        fixed-block allocator over already-mapped external memory (fully hardware-agnostic)
@@ -95,6 +96,11 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `net-http-assets`         | Read-only `AWBP` gzipped web-asset pack reader and HTTP streaming helpers   | any `embassy-net` driver      |
 | `net-http-openapi`        | Compile-time static OpenAPI 3.0.3 spec, schema derive, and router macros    | none                          |
 | `net-http-swagger`        | Dynamic official Swagger UI (`swagger-ui-dist`) streamed from `AWBP` flash  | any `embassy-net` driver      |
+| `net-http-client`         | Bounded HTTP/1.1 streaming client (DNS, redirects, chunked)                 | any `embassy-net` driver      |
+| `net-http-client-tls`     | TLS 1.3 transport adapter over `embedded-tls` (caller-owned buffers)        | any `embassy-net` driver      |
+| `ota-core`                | Dual-slot OTA writer, ESP-IDF image check, SHA-256 read-back, manifests     | any supported Espressif chip  |
+| `ota-verify-ed25519`      | Strict Ed25519 signature verification over OTA SHA-256 digest (`no_std`)    | none                          |
+| `ota-http`                | End-to-end HTTPS OTA with mandatory Ed25519 signature verification          | any supported Espressif chip  |
 | `net-dhcp`                | Configurable bounded DHCP responder for static IPv4 access points           | none                          |
 | `net-ntp`                 | NTPv4 request/response client with source, mode, and era validation          | any `embassy-net` driver      |
 | `lighting-gamma`          | Hardware-independent normalized brightness-to-duty mapping                 | none                          |

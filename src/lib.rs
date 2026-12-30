@@ -46,6 +46,9 @@ pub mod net;
 #[cfg(feature = "storage-partitions")]
 pub mod storage;
 
+#[cfg(feature = "ota-core")]
+pub mod ota;
+
 #[cfg(any(feature = "psram-probe", feature = "psram-allocator"))]
 pub mod psram;
 
