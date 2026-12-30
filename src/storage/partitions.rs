@@ -60,7 +60,14 @@ impl<'a, 'd> DataPartition<'a, 'd> {
 
 	/// Smallest erasable unit of the underlying flash device, in bytes.
 	pub const fn erase_size() -> usize {
-		FlashStorage::SECTOR_SIZE as usize
+		#[cfg(any(target_arch = "riscv32", target_arch = "xtensa"))]
+		{
+			FlashStorage::SECTOR_SIZE as usize
+		}
+		#[cfg(not(any(target_arch = "riscv32", target_arch = "xtensa")))]
+		{
+			4096
+		}
 	}
 
 	/// Reads bytes at an offset relative to the partition start.

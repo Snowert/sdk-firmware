@@ -15,5 +15,17 @@ pub mod web_assets;
 /// Compile-time static OpenAPI 3.0.3 documentation and embedded Swagger UI.
 pub mod openapi;
 
+#[cfg(feature = "net-http-client")]
+/// Bounded, allocation-free URL parser and redirect resolver.
+pub mod url;
+
+#[cfg(feature = "net-http-client")]
+/// Bounded, allocation-free HTTP/1.1 streaming client over `embassy-net`.
+pub mod client;
+
+#[cfg(feature = "net-http-client-tls")]
+/// TLS 1.3 client transport adapter over `embedded-tls`.
+pub mod tls;
+
 #[cfg(test)]
 mod tests;

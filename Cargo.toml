@@ -24,10 +24,18 @@ critical-section = { version = "1.2.0", optional = true }
 nanomp3 = { version = "0.2.0", default-features = false, features = ["layer12"], optional = true }
 libm = { version = "0.2.16", default-features = false, optional = true }
 sdk-openapi-macros = { path = "crates/sdk-openapi-macros", optional = true }
+sha2 = { version = "0.11.3", default-features = false, optional = true }
+ed25519-dalek = { version = "3.0.0", default-features = false, optional = true }
+embedded-tls = { version = "0.19.0", default-features = false, features = ["rustpki"], optional = true }
+rand_core = { version = "0.6", default-features = false, optional = true }
+embedded-io-async = { version = "0.7.0", default-features = false, optional = true }
 
 [dev-dependencies]
 critical-section = { version = "1.2.0", features = ["std"] }
 embassy-time = { version = "0.5.2", features = ["std", "generic-queue-8"] }
+
+[target.'cfg(not(any(target_arch = "riscv32", target_arch = "xtensa")))'.dev-dependencies]
+esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal.git", rev = "8a70d09fe0065d5387dac82e4fbe937e95e496e1", package = "esp-bootloader-esp-idf", default-features = false, features = ["std"] }
 
 [features]
 default = []
@@ -106,6 +114,22 @@ storage-records = ["storage-partitions", "dep:heapless"]
 # dependency at all.
 net-http = ["dep:embassy-net", "dep:embassy-time", "dep:heapless"]
 
+# Bounded, allocation-free HTTP/1.1 streaming client over embassy-net (DNS + redirects + chunked).
+net-http-client = ["net-http", "embassy-net/dns", "dep:embedded-io-async"]
+
+# TLS 1.3 transport for `net-http-client` via `embedded-tls` (caller-provided record buffers).
+net-http-client-tls = ["net-http-client", "dep:embedded-tls", "dep:rand_core"]
+
+# Dual-slot ESP-IDF OTA writer, sector-aligned staging, ESP-IDF image check, SHA-256 read-back
+# verification, and boot slot confirmation/rollback helpers.
+ota-core = ["storage-partitions", "dep:sha2", "dep:heapless"]
+
+# Ed25519 asymmetric signature verification for OTA payloads (no_std, zero-alloc).
+ota-verify-ed25519 = ["ota-core", "dep:ed25519-dalek"]
+
+# End-to-end OTA over HTTPS with mandatory Ed25519 signature verification by default.
+ota-http = ["ota-core", "ota-verify-ed25519", "net-http-client-tls"]
+
 # Fixed-memory, sequential HTTP/1.1 server built on `net-http`.
 net-http-server = ["net-http"]
 
@@ -161,7 +185,7 @@ board-pins = ["dep:esp-hal"]
 pins-build = []
 
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-http-openapi", "net-http-swagger", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "i2c-shared", "rtc-ds3231", "board-pins"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-http-openapi", "net-http-swagger", "net-http-client", "net-http-client-tls", "ota-core", "ota-verify-ed25519", "ota-http", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "i2c-shared", "rtc-ds3231", "board-pins"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

@@ -460,3 +460,27 @@ openapi_router! {
 - Without `net-http-server`, use `API_DOC.try_send(&mut socket, &request).await?` or
   `API_DOC.match_request(&request)` directly in any `net-http` loop.
 - No heap allocation, no `alloc`, no `format!`, and no `esp-*` dependencies are used.
+
+## Streaming HTTP/HTTPS client (`net-http-client` / `net-http-client-tls`)
+
+Enable `net-http-client` for a bounded, allocation-free HTTP/1.1 streaming client with DNS
+resolution, `Content-Length` and `Transfer-Encoding: chunked` decoding, and bounded redirect
+following (`301`/`302`/`303`/`307`/`308`). Add `net-http-client-tls` for TLS 1.3 via
+`embedded-tls` using caller-supplied record buffers.
+
+```toml
+sdk-firmware = { path = "...", features = ["net-http-client-tls"] }
+```
+
+- Plaintext `http://` URLs are rejected unless `HttpClientConfig::allow_insecure_http` is set to
+  `true`.
+- Redirects that attempt to downgrade from `https://` to `http://` are always rejected with
+  `HttpClientError::RedirectDowngradeNotAllowed`.
+- Recommended TLS buffers: `RECOMMENDED_TLS_READ_BUF_LEN` (16640 bytes) for `read_record` and
+  `RECOMMENDED_TLS_WRITE_BUF_LEN` (4096 bytes) for `write_record`.
+- Use `PinnedCaProvider` with a DER-encoded X.509 CA certificate for server verification. In
+  `no_std` builds without `alloc`, `embedded-tls`'s `rustpki` verifier validates ECDSA P-256
+  certificates.
+- Header values passed via `extra_headers` (such as `Authorization`) are never logged.
+- Pair with `ota-http` (see [`src/ota/HOW_TO.md`](../ota/HOW_TO.md)) for end-to-end signed HTTPS
+  firmware updates.
