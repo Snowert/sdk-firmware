@@ -23,6 +23,7 @@ src/
     text/
       scroll.rs        driver-independent text scrolling (fully hardware-agnostic)
   i2c/
+    scan.rs             7-bit I2C bus scanner and expected-address diff (fully hardware-agnostic)
     shared.rs           task-safe shared blocking I2C bus arbitration (fully hardware-agnostic)
   led/
     color.rs              RGB color type + named/hex/RAL parsing (fully hardware-agnostic, always available)
@@ -80,6 +81,7 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `led-ws2812`              | WS2812 RMT driver                                                           | any chip with RMT             |
 | `display-ssd1306-mono`    | SSD1306 monochrome OLED: text mode + graphics adapter                       | any chip with I2C             |
 | `i2c-shared`              | Task-safe shared blocking `embedded_hal::i2c::I2c` bus arbitration          | none                          |
+| `i2c-scan`                | Hardware-agnostic 7-bit I2C bus scanner and expected-address diff           | none                          |
 | `rtc-ds3231`              | DS3231 I2C RTC driver and pure-integer UTC calendar/BCD conversion          | none                          |
 | `display-text-scroll`     | Character-grid text scrolling: banners, text-overflow scrolling             | none                          |
 | `media-gif`               | GIF decode/playback over any `embedded-graphics` `DrawTarget`               | none                          |

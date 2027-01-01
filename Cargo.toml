@@ -27,7 +27,7 @@ sdk-openapi-macros = { path = "crates/sdk-openapi-macros", optional = true }
 sha2 = { version = "0.11.3", default-features = false, optional = true }
 ed25519-dalek = { version = "3.0.0", default-features = false, optional = true }
 embedded-tls = { version = "0.19.0", default-features = false, features = ["rustpki"], optional = true }
-rand_core = { version = "0.6", default-features = false, optional = true }
+rand_core = { version = "0.10.1", default-features = false, optional = true }
 embedded-io-async = { version = "0.7.0", default-features = false, optional = true }
 
 [dev-dependencies]
@@ -176,6 +176,9 @@ psram-allocator = ["dep:critical-section"]
 # Hardware-agnostic task-safe sharing of a single blocking `embedded_hal::i2c::I2c` bus.
 i2c-shared = ["dep:embedded-hal", "dep:embassy-sync"]
 
+# Hardware-agnostic 7-bit I2C bus scanner and expected-address comparison helpers.
+i2c-scan = ["dep:embedded-hal"]
+
 # Hardware-agnostic DS3231 I2C real-time clock driver and UTC calendar conversion helpers.
 rtc-ds3231 = ["dep:embedded-hal"]
 
@@ -185,7 +188,7 @@ board-pins = ["dep:esp-hal"]
 pins-build = []
 
 development = ["debug-logs", "trace-logs", "logging-esp-uart", "metrics-heap"]
-all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-http-openapi", "net-http-swagger", "net-http-client", "net-http-client-tls", "ota-core", "ota-verify-ed25519", "ota-http", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "i2c-shared", "rtc-ds3231", "board-pins"]
+all = ["development", "metrics-cpu-xtensa", "led-ws2812", "display-ssd1306-mono", "media-gif", "media-assets", "display-text-scroll", "wifi-ap", "wifi-ap-sta", "wifi-provisioning-manager", "wifi-ap-dns", "wifi-provisioning", "storage-records", "net-http", "net-http-server", "net-http-assets", "net-http-openapi", "net-http-swagger", "net-http-client", "net-http-client-tls", "ota-core", "ota-verify-ed25519", "ota-http", "net-dhcp", "net-ntp", "lighting-gamma", "psram-probe", "psram-allocator", "system-reset-button", "audio-mp3", "audio-tone", "audio-i2s-mp3", "audio-i2s-tone", "i2c-shared", "i2c-scan", "rtc-ds3231", "board-pins"]
 vscode = ["all", "chip-esp32s3"]
 
 [patch.crates-io]

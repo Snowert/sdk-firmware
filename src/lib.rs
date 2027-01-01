@@ -55,7 +55,7 @@ pub mod psram;
 #[cfg(feature = "system-reset-button")]
 pub mod system;
 
-#[cfg(feature = "i2c-shared")]
+#[cfg(any(feature = "i2c-shared", feature = "i2c-scan"))]
 pub mod i2c;
 
 #[cfg(feature = "rtc-ds3231")]
