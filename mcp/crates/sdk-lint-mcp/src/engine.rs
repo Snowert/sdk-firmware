@@ -686,9 +686,26 @@ fn has_nearby_comment(lines: &[&str], line_1based: usize, marker: &str) -> bool 
 fn is_inline_allowed(lines: &[&str], line_1based: usize, rule_id: &str) -> bool {
 	let needle = format!("lint:allow({rule_id})");
 	let idx = line_1based.saturating_sub(1);
-	let prev = idx.saturating_sub(1);
-	lines.get(idx).is_some_and(|l| l.contains(&needle))
-		|| (idx > 0 && lines.get(prev).is_some_and(|l| l.contains(&needle)))
+	if lines.get(idx).is_some_and(|l| l.contains(&needle)) {
+		return true;
+	}
+	// Walk upward through up to 6 contiguous comment (`//`) or attribute
+	// (`#[...]`) lines so formatter-wrapped suppression justifications keep
+	// working.
+	let mut cursor = idx;
+	let mut checked = 0usize;
+	while cursor > 0 && checked < 6 {
+		cursor -= 1;
+		checked += 1;
+		let trimmed = lines[cursor].trim();
+		if trimmed.contains(&needle) {
+			return true;
+		}
+		if !(trimmed.starts_with("//") || trimmed.starts_with("#[")) {
+			break;
+		}
+	}
+	false
 }
 
 #[cfg(test)]
@@ -808,6 +825,33 @@ static mut OK: u32 = 0;
 		assert!(
 			!out.iter()
 				.any(|f| f.rule_id == "no-static-mut" && f.line == 5)
+		);
+	}
+
+	#[test]
+	fn inline_allow_survives_multiline_wrapped_comments_and_attributes() {
+		let ruleset = parse_rules_toml(DEFAULT_RULES_TOML, "test".into()).unwrap();
+		let src = r#"
+#[cfg(feature = "psram-probe")]
+// lint:allow(no-static-mut) -- rtc_fast persistent RAM requires static mut
+// (wrapped continuation line produced by rustfmt)
+static mut WRAPPED_OK: u32 = 0;
+
+// lint:allow(no-static-mut) -- separated by blank line below
+
+static mut NOT_ALLOWED: u32 = 0;
+"#;
+		let mut out = Vec::new();
+		let refs: Vec<&LintRule> = ruleset.rules.iter().collect();
+		evaluate_file("src/demo.rs", src, &refs, &mut out);
+
+		assert!(
+			!out.iter()
+				.any(|f| f.rule_id == "no-static-mut" && f.line == 5)
+		);
+		assert!(
+			out.iter()
+				.any(|f| f.rule_id == "no-static-mut" && f.line == 9)
 		);
 	}
 }

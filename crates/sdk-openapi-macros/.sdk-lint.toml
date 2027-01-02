@@ -1,0 +1,18 @@
+# Scoped overrides for the host-only `proc-macro` crate (`sdk-openapi-macros`).
+# Proc-macros execute on the compiler host with `std` and never run on no_std
+# MCU targets, so embedded heap/no_std rules do not apply here.
+
+[overrides."no-unbounded-format"]
+enabled = false
+
+[overrides."no-clone"]
+enabled = false
+
+[overrides."no-logic-in-mod-rs"]
+enabled = false
+
+[overrides."no-use-in-fn"]
+enabled = false
+
+[overrides."no-raw-println"]
+enabled = false

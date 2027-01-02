@@ -69,6 +69,7 @@ pub async fn run_clippy(
 		cmd.args([
 			"+esp",
 			"clippy",
+			"--lib",
 			"--target",
 			target,
 			"-Z",
@@ -81,6 +82,18 @@ pub async fn run_clippy(
 			"-D",
 			"warnings",
 		]);
+	} else if is_host_testable_no_std_lib(project_root) {
+		cmd.args(["+stable", "clippy"]);
+		if let Some(host) = detect_rustc_host_triple().await {
+			cmd.args(["--target", &host]);
+		}
+		cmd.args(["--all-targets", "--message-format=json"]);
+		if let Some(f) = features
+			&& !f.trim().is_empty()
+		{
+			cmd.args(["--features", f]);
+		}
+		cmd.args(["--", "-D", "warnings"]);
 	} else {
 		let target_flag = if is_no_std_consumer(project_root) {
 			"--bins"
@@ -111,38 +124,86 @@ pub async fn run_clippy(
 		return Err(format!("cargo clippy failed: {summary}"));
 	}
 
-	if is_sdk_repo && project_root.join("mcp").join("Cargo.toml").is_file() {
-		let mcp_dir = project_root.join("mcp");
-		let mcp_out = Command::new("cargo")
-			.current_dir(&mcp_dir)
-			.args([
-				"clippy",
-				"--workspace",
-				"--all-targets",
-				"--message-format=json",
-				"--",
-				"-D",
-				"warnings",
-			])
-			.output()
-			.await
-			.map_err(|e| format!("failed to spawn cargo clippy in mcp/: {e}"))?;
-		let mcp_stdout = String::from_utf8_lossy(&mcp_out.stdout);
-		for mut d in parse_clippy_json(&mcp_stdout) {
-			if !d.file.starts_with("mcp/") {
-				d.file = format!("mcp/{}", d.file);
+	if is_sdk_repo {
+		for sub in ["tools", "mcp"] {
+			let sub_dir = project_root.join(sub);
+			if sub_dir.join("Cargo.toml").is_file() {
+				run_subworkspace_clippy(&sub_dir, sub, &mut diagnostics).await?;
 			}
-			diagnostics.push(d);
-		}
-		if !mcp_out.status.success() && diagnostics.is_empty() {
-			let stderr = String::from_utf8_lossy(&mcp_out.stderr);
-			let tail: Vec<&str> = stderr.lines().rev().take(6).collect();
-			let summary = tail.into_iter().rev().collect::<Vec<_>>().join(" | ");
-			return Err(format!("cargo clippy in mcp/ failed: {summary}"));
 		}
 	}
 
 	Ok(diagnostics)
+}
+
+async fn run_subworkspace_clippy(
+	dir: &Path,
+	prefix: &str,
+	diagnostics: &mut Vec<ClippyDiagnostic>,
+) -> Result<(), String> {
+	let out = Command::new("cargo")
+		.current_dir(dir)
+		.args([
+			"clippy",
+			"--workspace",
+			"--all-targets",
+			"--message-format=json",
+			"--",
+			"-D",
+			"warnings",
+		])
+		.output()
+		.await
+		.map_err(|e| format!("failed to spawn cargo clippy in {prefix}/: {e}"))?;
+	let stdout = String::from_utf8_lossy(&out.stdout);
+	let prev_len = diagnostics.len();
+	let needle = format!("{prefix}/");
+	for mut d in parse_clippy_json(&stdout) {
+		if !d.file.starts_with(&needle) {
+			d.file = format!("{prefix}/{}", d.file);
+		}
+		diagnostics.push(d);
+	}
+	if !out.status.success() && diagnostics.len() == prev_len {
+		let stderr = String::from_utf8_lossy(&out.stderr);
+		let tail: Vec<&str> = stderr.lines().rev().take(6).collect();
+		let summary = tail.into_iter().rev().collect::<Vec<_>>().join(" | ");
+		return Err(format!("cargo clippy in {prefix}/ failed: {summary}"));
+	}
+	Ok(())
+}
+
+async fn detect_rustc_host_triple() -> Option<String> {
+	let out = Command::new("rustc").arg("-vV").output().await.ok()?;
+	if !out.status.success() {
+		return None;
+	}
+	let stdout = String::from_utf8_lossy(&out.stdout);
+	parse_rustc_host_triple(&stdout).map(str::to_owned)
+}
+
+fn parse_rustc_host_triple(output: &str) -> Option<&str> {
+	output
+		.lines()
+		.find_map(|line| line.strip_prefix("host:"))
+		.map(str::trim)
+		.filter(|s| !s.is_empty())
+}
+
+fn is_host_testable_no_std_lib(project_root: &Path) -> bool {
+	if project_root.join("src").join("main.rs").is_file() {
+		return false;
+	}
+	let Ok(lib_src) = std::fs::read_to_string(project_root.join("src").join("lib.rs")) else {
+		return false;
+	};
+	if !lib_src.contains("#![no_std]") {
+		return false;
+	}
+	let Ok(cargo_toml) = std::fs::read_to_string(project_root.join("Cargo.toml")) else {
+		return false;
+	};
+	!cargo_toml.contains("[package.metadata.sdk]") && !cargo_toml.contains("esp-hal")
 }
 
 /// Parses `cargo --message-format=json` lines into deduplicated diagnostics.
@@ -231,5 +292,59 @@ mod tests {
 		assert_eq!(diags.len(), 1);
 		assert_eq!(diags[0].file, "src/main.rs");
 		assert_eq!(diags[0].code, "clippy::redundant_clone");
+	}
+
+	#[test]
+	fn parses_rustc_host_triple_and_targets() {
+		let sample = "rustc 1.90.0\nhost: x86_64-pc-windows-msvc\nLLVM version: 20.0\n";
+		assert_eq!(
+			parse_rustc_host_triple(sample),
+			Some("x86_64-pc-windows-msvc")
+		);
+		assert_eq!(parse_rustc_host_triple("binary: rustc\n"), None);
+		assert_eq!(
+			target_for_chip("chip-esp32s3").ok(),
+			Some("xtensa-esp32s3-none-elf")
+		);
+		assert_eq!(
+			target_for_chip("chip-esp32c6").ok(),
+			Some("riscv32imac-unknown-none-elf")
+		);
+		assert!(target_for_chip("chip-unknown").is_err());
+	}
+
+	#[test]
+	fn detects_host_testable_no_std_lib_crates() {
+		let base = std::env::temp_dir().join(format!("sdk_lint_host_lib_{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&base);
+		std::fs::create_dir_all(base.join("src")).expect("mkdir");
+		std::fs::write(
+			base.join("Cargo.toml"),
+			"[package]\nname = \"demo-core\"\nversion = \"0.1.0\"\n",
+		)
+		.expect("write Cargo.toml");
+		std::fs::write(base.join("src/lib.rs"), "#![no_std]\npub fn ok() {}\n")
+			.expect("write lib.rs");
+		assert!(is_host_testable_no_std_lib(&base));
+
+		// Adding esp-hal disqualifies it as a pure host-testable library.
+		std::fs::write(
+			base.join("Cargo.toml"),
+			"[package]\nname = \"fw\"\n[dependencies]\nesp-hal = \"1\"\n",
+		)
+		.expect("rewrite Cargo.toml");
+		assert!(!is_host_testable_no_std_lib(&base));
+
+		// Adding src/main.rs also disqualifies it.
+		std::fs::write(
+			base.join("Cargo.toml"),
+			"[package]\nname = \"demo-core\"\nversion = \"0.1.0\"\n",
+		)
+		.expect("restore Cargo.toml");
+		std::fs::write(base.join("src/main.rs"), "#![no_std]\nfn main() {}\n")
+			.expect("write main.rs");
+		assert!(!is_host_testable_no_std_lib(&base));
+
+		let _ = std::fs::remove_dir_all(&base);
 	}
 }

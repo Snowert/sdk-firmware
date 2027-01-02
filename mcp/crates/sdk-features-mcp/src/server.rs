@@ -2,7 +2,7 @@
 //! consumer validation, and compile-matrix checking tools.
 
 use crate::{
-	checker::run_check_matrix,
+	checker::{CheckMatrixOptions, run_check_matrix},
 	resolver::{is_feature_compatible_with_chip, normalize_chip, resolve_features},
 	validator::validate_consumer,
 };
@@ -75,6 +75,14 @@ struct CheckMatrixParams {
 	/// Run `cargo +stable test --no-run` on host instead of `cargo +esp check`.
 	#[serde(default)]
 	host_tests: Option<bool>,
+	/// When `host_tests` is `true`, execute the compiled tests instead of
+	/// `--no-run` (default `false`).
+	#[serde(default)]
+	run_tests: Option<bool>,
+	/// Run `cargo clippy --lib -- -D warnings` instead of `check`/`test`
+	/// (default `false`).
+	#[serde(default)]
+	with_clippy: Option<bool>,
 	/// Diagnostic offset for pagination (default 0).
 	#[serde(default)]
 	offset: Option<usize>,
@@ -275,7 +283,7 @@ impl SdkFeaturesServer {
 	}
 
 	#[tool(
-		description = "Run cargo +esp check (or host cargo +stable test --no-run) on sdk-firmware for a chip and feature set, returning deduplicated compiler diagnostics."
+		description = "Run cargo +esp check/clippy (or host cargo +stable test/clippy) on sdk-firmware for a chip and feature set, returning deduplicated diagnostics."
 	)]
 	async fn sdk_check_matrix(
 		&self,
@@ -286,6 +294,8 @@ impl SdkFeaturesServer {
 			Err(e) => return tool_err(e.to_string()),
 		};
 		let host_tests = params.host_tests.unwrap_or(false);
+		let run_tests = params.run_tests.unwrap_or(false);
+		let with_clippy = params.with_clippy.unwrap_or(false);
 		let chip_raw = params.chip.as_deref().unwrap_or("chip-esp32s3");
 		let chip = if host_tests {
 			chip_raw.to_owned()
@@ -309,17 +319,25 @@ impl SdkFeaturesServer {
 			.collect::<Vec<_>>()
 			.join(" ");
 
-		let diags =
-			match run_check_matrix(self.store.root(), &chip, &normalized_feats, host_tests).await {
-				Ok(d) => d,
-				Err(e) => return tool_err(e),
-			};
+		let opts = CheckMatrixOptions {
+			chip: &chip,
+			features: &normalized_feats,
+			host_tests,
+			run_tests,
+			with_clippy,
+		};
+		let diags = match run_check_matrix(self.store.root(), &opts).await {
+			Ok(d) => d,
+			Err(e) => return tool_err(e),
+		};
 
 		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
-		let mode = if host_tests {
-			"host tests".to_owned()
-		} else {
-			format!("{chip} [{normalized_feats}]")
+		let mode = match (host_tests, with_clippy, run_tests) {
+			(true, true, _) => "host clippy".to_owned(),
+			(true, false, true) => "host test run".to_owned(),
+			(true, false, false) => "host tests".to_owned(),
+			(false, true, _) => format!("{chip} clippy [{normalized_feats}]"),
+			(false, false, _) => format!("{chip} [{normalized_feats}]"),
 		};
 		if diags.is_empty() {
 			let _ = budget.push_line(&format!("OK: {mode} compiled with 0 diagnostics"));
