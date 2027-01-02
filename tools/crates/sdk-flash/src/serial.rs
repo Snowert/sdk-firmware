@@ -1201,4 +1201,53 @@ mod tests {
 			assert_eq!(normalize_port_key(" /dev/ttyACM0 "), "/dev/ttyACM0");
 		}
 	}
+
+	#[test]
+	fn line_accumulator_splits_overlong_lines() {
+		let mut acc = LineAccumulator::new();
+		let payload = vec![b'x'; MAX_LINE_BYTES + 12];
+		let completed = acc.push_bytes(&payload);
+		assert_eq!(completed.len(), 1);
+		assert_eq!(completed[0].len(), MAX_LINE_BYTES);
+		assert_eq!(acc.flush_partial().map(|s| s.len()), Some(12));
+	}
+
+	#[test]
+	fn ring_buffer_flags_panic_and_extracts_backtrace() {
+		let mut ring = RingLogBuffer::new(16, 10_000);
+		ring.push(1, "[INFO] booting".to_owned());
+		ring.push(2, "Guru Meditation Error: Core 0 panic'ed".to_owned());
+		ring.push(3, "Backtrace: 0x4200abcd 0x40371234".to_owned());
+
+		let (lines, cursor, dropped, panic_seen, closed) = ring.read_since(0, None);
+		assert_eq!(cursor, 3);
+		assert_eq!(dropped, 0);
+		assert!(panic_seen);
+		assert!(closed.is_none());
+		let texts: Vec<String> = lines.iter().map(|l| l.text.as_str().to_owned()).collect();
+		assert_eq!(
+			extract_backtrace_addresses(&texts),
+			vec!["0x4200abcd", "0x40371234"]
+		);
+	}
+
+	#[test]
+	fn monitor_manager_handles_empty_state_cleanly() {
+		let mgr = MonitorManager::new();
+		assert!(mgr.stop(None).is_empty());
+		assert!(mgr.release_port_for_flash(None).is_empty());
+
+		let rt = tokio::runtime::Builder::new_current_thread()
+			.enable_all()
+			.build()
+			.expect("build current_thread runtime");
+		let res = rt.block_on(mgr.read(&MonitorReadOptions {
+			port: None,
+			since_cursor: 0,
+			wait_ms: 0,
+			stop_on: None,
+			filter: None,
+		}));
+		assert!(res.is_err());
+	}
 }

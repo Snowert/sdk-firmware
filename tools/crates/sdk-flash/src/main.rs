@@ -723,4 +723,43 @@ mod tests {
 		assert!(pack.dry_run);
 		assert!(auto_update);
 	}
+
+	#[test]
+	fn parse_logs_args_supports_defaults_flags_and_rejects_bad_input() {
+		let (defaults, _) = parse_logs_args(&[]).expect("default logs args");
+		assert!(defaults.port.is_none());
+		assert_eq!(defaults.baud, DEFAULT_MONITOR_BAUD);
+		assert_eq!(defaults.duration_ms, DEFAULT_CAPTURE_MS);
+		assert!(defaults.idle_ms.is_none());
+		assert!(defaults.stop_on.is_none());
+		assert!(!defaults.reset_board);
+
+		let args = to_args(&[
+			"--port",
+			"COM6",
+			"--baud",
+			"115200",
+			"--duration-ms",
+			"8000",
+			"--idle-ms",
+			"1500",
+			"--stop-on",
+			"Station IPv4 ready",
+			"--reset",
+			"--project",
+			"alarm/firmware",
+		]);
+		let (opts, project_root) = parse_logs_args(&args).expect("full logs args");
+		assert_eq!(opts.port.as_deref(), Some("COM6"));
+		assert_eq!(opts.baud, 115_200);
+		assert_eq!(opts.duration_ms, 8_000);
+		assert_eq!(opts.idle_ms, Some(1_500));
+		assert_eq!(opts.stop_on.as_deref(), Some("Station IPv4 ready"));
+		assert!(opts.reset_board);
+		assert_eq!(project_root, PathBuf::from("alarm/firmware"));
+
+		assert!(parse_logs_args(&to_args(&["--baud", "not-a-num"])).is_err());
+		assert!(parse_logs_args(&to_args(&["--duration-ms"])).is_err());
+		assert!(parse_logs_args(&to_args(&["--unknown"])).is_err());
+	}
 }
