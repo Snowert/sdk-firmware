@@ -33,13 +33,23 @@ jobs:
         with:
           workspaces: |
             . -> target
+            tools -> tools/target
             mcp -> mcp/target
 
-      - name: Run SDK host unit tests
+      - name: Run SDK host unit tests (Brotli default)
         run: cargo test --features "$HOST_FEATURES"
+
+      - name: Run SDK host unit tests (Brotli + Gzip)
+        run: cargo test --features "$HOST_FEATURES,net-http-assets-gzip"
 
       - name: Run Clippy on SDK host features
         run: cargo clippy --lib --features "$HOST_FEATURES" -- -D warnings
+
+      - name: Run Clippy on tools workspace
+        run: cargo clippy --manifest-path tools/Cargo.toml --workspace --all-targets -- -D warnings
+
+      - name: Run tools workspace tests
+        run: cargo test --manifest-path tools/Cargo.toml --workspace
 
       - name: Run Clippy on MCP workspace
         run: cargo clippy --manifest-path mcp/Cargo.toml --workspace --all-targets -- -D warnings
