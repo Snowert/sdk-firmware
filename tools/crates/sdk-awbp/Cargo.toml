@@ -1,0 +1,15 @@
+[package]
+name = "sdk-awbp"
+description = "Host-side AWBP v1 web asset pack builder/inspector and sdk-firmware root discovery (zero MCP dependencies)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+miniz_oxide.workspace = true
+brotli.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

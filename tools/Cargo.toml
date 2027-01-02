@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = [
+	"crates/sdk-awbp",
+	"crates/sdk-flash",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+sdk-awbp = { path = "crates/sdk-awbp" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1", features = ["rt", "macros", "process", "sync", "time"] }
+serialport = { version = "4", default-features = false }
+toml = "1.2.3"
+miniz_oxide = "0.9"
+brotli = "8"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

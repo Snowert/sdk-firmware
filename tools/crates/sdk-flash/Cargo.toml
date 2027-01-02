@@ -1,0 +1,27 @@
+[package]
+name = "sdk-flash"
+description = "Standalone host library and cargo-sdk-flash CLI for ESP32 firmware bundling (AFWB/AWBP), flashing, and diagnostics (zero MCP dependencies)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[lib]
+name = "sdk_flash"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cargo-sdk-flash"
+path = "src/main.rs"
+
+[dependencies]
+sdk-awbp.workspace = true
+serialport.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+toml.workspace = true
+
+[lints]
+workspace = true

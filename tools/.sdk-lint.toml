@@ -1,0 +1,15 @@
+# Sub-workspace overrides for the host `std` CLI/tooling crates.
+# Automatically merged on top of rules.toml from sdk-firmware/.
+
+[overrides."no-raw-println"]
+enabled = false
+
+[overrides."no-unbounded-format"]
+enabled = false
+
+[overrides."no-static-mut"]
+enabled = false
+
+# Host-only std CLI tooling (x86_64/arm64 OS targets, never bare-metal RISC-V).
+[overrides."no-core-atomic"]
+enabled = false
