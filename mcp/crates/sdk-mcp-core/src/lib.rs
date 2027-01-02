@@ -5,7 +5,7 @@
 //! parsing, markdown slicing, Rust source scanning, or token-budgeted output
 //! formatting.
 
-pub mod awbp;
+pub use sdk_awbp::awbp;
 pub mod config;
 pub mod docs;
 pub mod error;

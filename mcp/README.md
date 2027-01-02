@@ -50,7 +50,7 @@ mcp/
         partitions.rs        # partitions.csv parser, validator & gap analyzer
         capacity.rs          # 256-byte KvStore/RecordTable capacity & endurance
         server.rs            # rmcp 3.16 ServerHandler + ResponseBudget
-    sdk-flash-mcp/           # Sixth MCP server (see crates/sdk-flash-mcp/README.md)
+    sdk-flash-mcp/           # Sixth MCP server (consumes ../tools/crates/sdk-flash; see crates/sdk-flash-mcp/README.md)
       src/
         main.rs              # Tokio current_thread entry point + stdio transport
         tools.rs             # Project config, ELF/binutils discovery, command runner
@@ -111,9 +111,10 @@ cargo lint -- --clippy
 # On Windows, stop running MCP binaries before overwriting target/release/*.exe
 Get-Process sdk-docs-mcp,sdk-lint-mcp,sdk-features-mcp,sdk-budget-mcp,sdk-storage-mcp,sdk-flash-mcp,sdk-scaffold-mcp,sdk-assets-mcp,sdk-sandbox-mcp,sdk-fuzz-mcp,sdk-upgrade-mcp -ErrorAction SilentlyContinue | Stop-Process -Force
 
-# Release build (all MCP servers) + install the cargo-sdk-lint CLI subcommand
+# Release build (all MCP servers) + install cargo-sdk-lint and standalone cargo-sdk-flash
 cargo build --release --workspace
 cargo install --path crates/sdk-lint-mcp --bin cargo-sdk-lint --force
+..\tools\install-cli.ps1   # Linux/macOS: ../tools/install-cli.sh
 ```
 
 To format both `sdk-firmware` and `mcp/` in one command from the repository root:

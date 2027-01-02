@@ -34,14 +34,13 @@ if (-not $SkipBuild) {
         Write-Host "Installing cargo-sdk-lint..."
         cargo install --path crates/sdk-lint-mcp --bin cargo-sdk-lint --force
         if ($LASTEXITCODE -ne 0) { throw "cargo install cargo-sdk-lint failed" }
-
-        Write-Host "Installing cargo-sdk-flash..."
-        cargo install --path crates/sdk-flash-mcp --bin cargo-sdk-flash --force
-        if ($LASTEXITCODE -ne 0) { throw "cargo install cargo-sdk-flash failed" }
     }
     finally {
         Pop-Location
     }
+
+    Write-Host "Installing standalone cargo-sdk-flash from tools/..."
+    & (Join-Path $SdkRoot "tools\install-cli.ps1")
 }
 
 if ($Target -in @("all", "antigravity")) {

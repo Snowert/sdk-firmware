@@ -11,7 +11,7 @@ use rmcp::{
 use schemars::JsonSchema;
 use sdk_mcp_core::{
 	SdkStore,
-	awbp::{WebSource, inspect_web_pack, pack_web_sources},
+	awbp::{WebCompression, WebSource, inspect_web_pack, pack_web_sources_with_compression},
 	ok_text, resolve_sdk_root, resolve_sdk_root_from_project,
 	response::{ResponseBudget, clamp_max_chars},
 	tool_err,
@@ -71,7 +71,11 @@ struct PackWebAssetsParams {
 	/// Optional output `.bin` path for the `AWBP` pack (preview if omitted).
 	#[serde(default)]
 	output_bin: Option<String>,
-	/// Gzip-compress compressible web assets (default `true`).
+	/// Optional compression mode: `"brotli"` (default), `"gzip"`, or `"none"`.
+	#[serde(default)]
+	compression: Option<String>,
+	/// Legacy gzip flag (ignored when `compression` is set; defaults to Brotli
+	/// when both are omitted).
 	#[serde(default)]
 	gzip: Option<bool>,
 	/// Optional target `web` partition size in bytes to check fit.
@@ -207,13 +211,26 @@ impl SdkAssetsServer {
 	}
 
 	#[tool(
-		description = "Pack one or more web UI directories (and optionally the SDK's official Swagger UI bundle) into an AWBP v1 (optionally gzipped) read-only web asset pack for sdk-firmware::net::http::web_assets."
+		description = "Pack one or more web UI directories (and optionally the SDK's official Swagger UI bundle) into an AWBP v1 (Brotli by default, or gzip/none) read-only web asset pack for sdk-firmware::net::http::web_assets."
 	)]
 	async fn sdk_pack_web_assets(
 		&self,
 		Parameters(params): Parameters<PackWebAssetsParams>,
 	) -> CallToolResult {
-		let gzip = params.gzip.unwrap_or(true);
+		let compression = if let Some(ref name) = params.compression {
+			match WebCompression::parse(name) {
+				Ok(mode) => mode,
+				Err(e) => return tool_err(e),
+			}
+		} else if let Some(gzip) = params.gzip {
+			if gzip {
+				WebCompression::Gzip
+			} else {
+				WebCompression::None
+			}
+		} else {
+			WebCompression::Brotli
+		};
 		let include_swagger = params.include_swagger.unwrap_or(false);
 		let swagger_prefix = params
 			.swagger_prefix
@@ -254,7 +271,7 @@ impl SdkAssetsServer {
 			return tool_err("provide input_dir or set include_swagger=true");
 		}
 
-		let (bytes, entries) = match pack_web_sources(&sources, gzip) {
+		let (bytes, entries) = match pack_web_sources_with_compression(&sources, compression) {
 			Ok(res) => res,
 			Err(e) => return tool_err(e),
 		};
@@ -287,9 +304,10 @@ impl SdkAssetsServer {
 
 		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
 		let _ = budget.push_line(&format!(
-			"AWBP v1: {} route(s), {} bytes total (gzip={gzip})",
+			"AWBP v1: {} route(s), {} bytes total (compression={})",
 			entries.len(),
-			bytes.len()
+			bytes.len(),
+			compression.label()
 		));
 		for e in &entries {
 			if !budget.push_line(&format!(

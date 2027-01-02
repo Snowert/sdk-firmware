@@ -10,15 +10,14 @@ use crate::{
 	manifest::{SdkManifest, parse_manifest},
 	rust_scan::{ErrorEnumInfo, scan_error_enums, scan_lib_modules},
 };
+/// Environment variable overriding automatic `sdk-firmware` root detection.
+pub use sdk_awbp::sdk_root::{SDK_ROOT_ENV, resolve_sdk_root_from_project};
 use std::{
 	fs,
 	path::{Path, PathBuf},
 	sync::{Arc, RwLock},
 	time::SystemTime,
 };
-
-/// Environment variable overriding automatic `sdk-firmware` root detection.
-pub const SDK_ROOT_ENV: &str = "SDK_FIRMWARE_ROOT";
 
 /// File metadata fingerprint used to detect edits without hashing full content.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,73 +101,7 @@ impl SdkStore {
 /// 3. walking up from the current working directory
 /// 4. walking up from the running executable path
 pub fn resolve_sdk_root(cli_override: Option<&Path>) -> Result<PathBuf, CoreError> {
-	if let Some(p) = cli_override {
-		return validate_root(p).ok_or(CoreError::SdkRootNotFound);
-	}
-	if let Ok(env) = std::env::var(SDK_ROOT_ENV)
-		&& !env.trim().is_empty()
-	{
-		return validate_root(Path::new(&env)).ok_or(CoreError::SdkRootNotFound);
-	}
-	if let Ok(cwd) = std::env::current_dir()
-		&& let Some(found) = walk_up_for_sdk(&cwd)
-	{
-		return Ok(found);
-	}
-	if let Ok(exe) = std::env::current_exe()
-		&& let Some(parent) = exe.parent()
-		&& let Some(found) = walk_up_for_sdk(parent)
-	{
-		return Ok(found);
-	}
-	Err(CoreError::SdkRootNotFound)
-}
-
-/// Resolves `sdk-firmware` from a consuming project's `Cargo.toml`
-/// (`[dependencies.sdk-firmware].path` or
-/// `[workspace.dependencies.sdk-firmware].path`).
-pub fn resolve_sdk_root_from_project(project_root: &Path) -> Option<PathBuf> {
-	if let Some(found) = walk_up_for_sdk(project_root) {
-		return Some(found);
-	}
-	let cargo_text = fs::read_to_string(project_root.join("Cargo.toml")).ok()?;
-	let doc: toml::Value = toml::from_str(&cargo_text).ok()?;
-	let dep_path = doc
-		.get("dependencies")
-		.and_then(|d| d.get("sdk-firmware"))
-		.and_then(|s| s.get("path"))
-		.and_then(toml::Value::as_str)
-		.or_else(|| {
-			doc.get("workspace")
-				.and_then(|w| w.get("dependencies"))
-				.and_then(|d| d.get("sdk-firmware"))
-				.and_then(|s| s.get("path"))
-				.and_then(toml::Value::as_str)
-		})?;
-	validate_root(&project_root.join(dep_path))
-}
-
-fn walk_up_for_sdk(start: &Path) -> Option<PathBuf> {
-	for dir in start.ancestors() {
-		if let Some(root) = validate_root(dir) {
-			return Some(root);
-		}
-	}
-	None
-}
-
-fn validate_root(dir: &Path) -> Option<PathBuf> {
-	let cargo_toml = dir.join("Cargo.toml");
-	let lib_rs = dir.join("src").join("lib.rs");
-	if !cargo_toml.is_file() || !lib_rs.is_file() {
-		return None;
-	}
-	let text = fs::read_to_string(&cargo_toml).ok()?;
-	if text.contains("name = \"sdk-firmware\"") {
-		Some(fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf()))
-	} else {
-		None
-	}
+	sdk_awbp::sdk_root::resolve_sdk_root(cli_override).ok_or(CoreError::SdkRootNotFound)
 }
 
 fn load_snapshot(root: &Path, revision: u64) -> Result<(Vec<FileStamp>, SdkSnapshot), CoreError> {

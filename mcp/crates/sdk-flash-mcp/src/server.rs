@@ -1,15 +1,6 @@
-//! MCP server for ESP32 flashing, board diagnostics, ELF section sizing, and
-//! backtrace decoding.
+//! MCP server for ESP32 flashing, board diagnostics, ELF section sizing,
+//! backtrace decoding, and non-blocking serial log capture.
 
-use crate::{
-	bundle::{
-		FlashBundleOptions, PackFirmwareOptions, flash_firmware_bundle, inspect_bundle,
-		pack_firmware_bundle,
-	},
-	tools::{
-		find_esp_binutil, inspect_project_flash_config, resolve_elf_path, run_compact_command,
-	},
-};
 use rmcp::{
 	ServerHandler,
 	handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -17,6 +8,20 @@ use rmcp::{
 	tool, tool_handler, tool_router,
 };
 use schemars::JsonSchema;
+use sdk_flash::{
+	bundle::{
+		FlashBundleOptions, PackFirmwareOptions, flash_firmware_bundle, inspect_bundle,
+		pack_firmware_bundle,
+	},
+	serial::{
+		DEFAULT_CAPTURE_MS, DEFAULT_MONITOR_BAUD, DEFAULT_MONITOR_TTL_SECS, MonitorManager,
+		MonitorReadOptions, MonitorStartOptions, ReleasedMonitor, SerialCaptureOptions,
+		capture_serial_bounded, decode_panic_addresses,
+	},
+	tools::{
+		find_esp_binutil, inspect_project_flash_config, resolve_elf_path, run_compact_command,
+	},
+};
 use sdk_mcp_core::{
 	SdkStore, ok_text, resolve_sdk_root_from_project,
 	response::{ResponseBudget, clamp_max_chars},
@@ -26,11 +31,15 @@ use serde::Deserialize;
 use std::{
 	fs,
 	path::{Path, PathBuf},
+	sync::Arc,
 };
 
-/// MCP server for ESP32 deployment and diagnostics.
+const DEFAULT_SERIAL_MAX_CHARS: usize = 3_200;
+
+/// MCP server for ESP32 deployment, diagnostics, and non-blocking serial logs.
 pub struct SdkFlashServer {
 	_store: SdkStore,
+	monitors: Arc<MonitorManager>,
 	tool_router: ToolRouter<Self>,
 }
 
@@ -121,6 +130,21 @@ struct FlashAppParams {
 	/// Preview exact commands without building or flashing (default `false`).
 	#[serde(default)]
 	dry_run: Option<bool>,
+	/// Optional bounded post-flash boot log capture duration in ms (max 30000).
+	#[serde(default)]
+	capture_boot_ms: Option<u64>,
+	/// Optional substring trigger to stop post-flash boot capture early.
+	#[serde(default)]
+	stop_on: Option<String>,
+	/// Optional silence timeout in ms to stop post-flash boot capture early.
+	#[serde(default)]
+	idle_ms: Option<u64>,
+	/// UART console baud rate for post-flash capture/monitor (default 115200).
+	#[serde(default)]
+	serial_baud: Option<u32>,
+	/// Start (or resume) a background ring-buffer monitor after flashing.
+	#[serde(default)]
+	start_monitor: Option<bool>,
 	/// Maximum output characters (default 1600, max 12000).
 	#[serde(default)]
 	max_chars: Option<usize>,
@@ -176,9 +200,34 @@ struct FlashBundleParams {
 	/// Optional comma-separated partition labels to erase before writing.
 	#[serde(default)]
 	erase_parts: Option<String>,
-	/// Open serial monitor after flashing (default `false`).
+	/// Legacy alias: when `true` and `capture_boot_ms` is unset, captures up to
+	/// 5000 ms of boot logs non-interactively (never hangs).
 	#[serde(default)]
 	monitor: Option<bool>,
+	/// Optional bounded post-flash boot log capture duration in ms (max 30000).
+	#[serde(default)]
+	capture_boot_ms: Option<u64>,
+	/// Optional substring trigger to stop post-flash boot capture early.
+	#[serde(default)]
+	stop_on: Option<String>,
+	/// Optional silence timeout in ms to stop post-flash boot capture early.
+	#[serde(default)]
+	idle_ms: Option<u64>,
+	/// UART console baud rate for post-flash capture/monitor (default 115200).
+	#[serde(default)]
+	serial_baud: Option<u32>,
+	/// Start (or resume) a background ring-buffer monitor after flashing.
+	#[serde(default)]
+	start_monitor: Option<bool>,
+	/// Optional firmware project root for automatic panic `addr2line` decoding.
+	#[serde(default)]
+	project_path: Option<String>,
+	/// Optional ELF binary path for automatic panic `addr2line` decoding.
+	#[serde(default)]
+	elf_path: Option<String>,
+	/// Use `release` ELF when auto-decoding panics (default `true`).
+	#[serde(default)]
+	release: Option<bool>,
 	/// Preview exact espflash commands without flashing (default `false`).
 	#[serde(default)]
 	dry_run: Option<bool>,
@@ -187,12 +236,128 @@ struct FlashBundleParams {
 	max_chars: Option<usize>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+struct ReadSerialParams {
+	/// Serial port (e.g. `COM6`). Optional when unambiguous.
+	#[serde(default)]
+	port: Option<String>,
+	/// UART console baud rate (default 115200).
+	#[serde(default)]
+	baud: Option<u32>,
+	/// Maximum capture duration in ms (default 5000, hard cap 30000).
+	#[serde(default)]
+	duration_ms: Option<u64>,
+	/// Optional early-stop silence window in ms after receiving at least one
+	/// line.
+	#[serde(default)]
+	idle_ms: Option<u64>,
+	/// Optional substring trigger that stops capture immediately once matched.
+	#[serde(default)]
+	stop_on: Option<String>,
+	/// Pulse DTR/RTS to reset the board before reading (default `false`).
+	#[serde(default)]
+	reset: Option<bool>,
+	/// Firmware project root for panic `addr2line` decoding.
+	#[serde(default)]
+	project_path: Option<String>,
+	/// Explicit ELF binary path for panic `addr2line` decoding.
+	#[serde(default)]
+	elf_path: Option<String>,
+	/// Use `release` ELF when auto-decoding panics (default `true`).
+	#[serde(default)]
+	release: Option<bool>,
+	/// Auto-decode panic backtrace addresses via `addr2line` (default `true`).
+	#[serde(default)]
+	decode_panic: Option<bool>,
+	/// Maximum output characters (default 3200, max 12000).
+	#[serde(default)]
+	max_chars: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MonitorStartParams {
+	/// Serial port (e.g. `COM6`). Optional when unambiguous.
+	#[serde(default)]
+	port: Option<String>,
+	/// UART console baud rate (default 115200).
+	#[serde(default)]
+	baud: Option<u32>,
+	/// Inactivity watchdog TTL in seconds before auto-closing (default 120,
+	/// max 300).
+	#[serde(default)]
+	ttl_secs: Option<u64>,
+	/// Pulse DTR/RTS to reset the board when attaching (default `false`).
+	#[serde(default)]
+	reset: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MonitorReadParams {
+	/// Optional serial port (defaults to the single active monitor session).
+	#[serde(default)]
+	port: Option<String>,
+	/// Return only lines with `seq > since_cursor` (default `0`).
+	#[serde(default)]
+	since_cursor: Option<u64>,
+	/// Optional wait duration in ms for new lines or `stop_on` (default `0`,
+	/// max 10000).
+	#[serde(default)]
+	wait_ms: Option<u64>,
+	/// Optional substring trigger that ends `wait_ms` early once matched.
+	#[serde(default)]
+	stop_on: Option<String>,
+	/// Optional case-insensitive substring filter.
+	#[serde(default)]
+	filter: Option<String>,
+	/// Firmware project root for panic `addr2line` decoding.
+	#[serde(default)]
+	project_path: Option<String>,
+	/// Explicit ELF binary path for panic `addr2line` decoding.
+	#[serde(default)]
+	elf_path: Option<String>,
+	/// Use `release` ELF when auto-decoding panics (default `true`).
+	#[serde(default)]
+	release: Option<bool>,
+	/// Auto-decode panic backtrace addresses via `addr2line` (default `true`).
+	#[serde(default)]
+	decode_panic: Option<bool>,
+	/// Maximum output characters (default 3200, max 12000).
+	#[serde(default)]
+	max_chars: Option<usize>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct MonitorStopParams {
+	/// Optional serial port (omitting stops all active monitor sessions).
+	#[serde(default)]
+	port: Option<String>,
+}
+
+struct PanicDecodeContext {
+	project_root: PathBuf,
+	elf_path: Option<PathBuf>,
+	release: bool,
+	enabled: bool,
+}
+
+struct PostFlashSerialOptions {
+	port: Option<String>,
+	serial_baud: Option<u32>,
+	capture_boot_ms: Option<u64>,
+	stop_on: Option<String>,
+	idle_ms: Option<u64>,
+	start_monitor: Option<bool>,
+	released: Vec<ReleasedMonitor>,
+	panic_ctx: PanicDecodeContext,
+}
+
 #[tool_router]
 impl SdkFlashServer {
 	/// Creates a new [`SdkFlashServer`].
 	pub fn new(store: SdkStore) -> Self {
 		Self {
 			_store: store,
+			monitors: Arc::new(MonitorManager::new()),
 			tool_router: Self::tool_router(),
 		}
 	}
@@ -232,11 +397,17 @@ impl SdkFlashServer {
 			args.push("--port");
 			args.push(p);
 		}
+		// Release any background monitor holding the COM port before espflash
+		// tries to open it.
+		let released = self.monitors.release_port_for_flash(port_owned);
 		let out = match run_compact_command("espflash", &args, None).await {
 			Ok(o) => o,
 			Err(e) => return tool_err(e),
 		};
 		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		for rel in &released {
+			let _ = budget.push_line(&format!("monitor: released {}", rel.port));
+		}
 		for line in out.lines() {
 			if !budget.push_line(line) {
 				break;
@@ -444,6 +615,13 @@ impl SdkFlashServer {
 			}
 		}
 
+		let port_opt = params
+			.port
+			.as_deref()
+			.map(str::trim)
+			.filter(|s| !s.is_empty());
+		let released = self.monitors.release_port_for_flash(port_opt);
+
 		let arg_refs: Vec<&str> = flash_args.iter().map(String::as_str).collect();
 		let out = match run_compact_command("espflash", &arg_refs, Some(&project_root)).await {
 			Ok(o) => o,
@@ -451,11 +629,30 @@ impl SdkFlashServer {
 		};
 
 		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		for rel in &released {
+			let _ = budget.push_line(&format!("monitor: released {}", rel.port));
+		}
 		for line in out.lines() {
 			if !budget.push_line(line) {
 				break;
 			}
 		}
+		let post_opts = PostFlashSerialOptions {
+			port: port_opt.map(str::to_owned),
+			serial_baud: params.serial_baud,
+			capture_boot_ms: params.capture_boot_ms,
+			stop_on: params.stop_on,
+			idle_ms: params.idle_ms,
+			start_monitor: params.start_monitor,
+			released,
+			panic_ctx: PanicDecodeContext {
+				project_root,
+				elf_path: Some(elf),
+				release,
+				enabled: true,
+			},
+		};
+		self.run_post_flash_serial(&post_opts, &mut budget).await;
 		ok_text(budget.finish(None))
 	}
 
@@ -481,6 +678,7 @@ impl SdkFlashServer {
 				.filter(|s| !s.is_empty())
 				.map(PathBuf::from),
 			release: params.release.unwrap_or(true),
+			elf_path: None,
 			skip_web_build: params.skip_web_build.unwrap_or(false),
 			skip_rust_build: params.skip_rust_build.unwrap_or(false),
 			dry_run: params.dry_run.unwrap_or(false),
@@ -535,32 +733,405 @@ impl SdkFlashServer {
 	}
 
 	#[tool(
-		description = "Flash all segments of an AFWB v1 (.fwpack) archive in one command while preserving writable data partitions."
+		description = "Flash all segments of an AFWB v1 (.fwpack) archive while preserving data partitions. Auto-releases active monitors on that port; supports bounded non-blocking boot capture."
 	)]
 	async fn sdk_flash_bundle(
 		&self,
 		Parameters(params): Parameters<FlashBundleParams>,
 	) -> CallToolResult {
+		let bundle_path = PathBuf::from(params.bundle_path.trim());
+		let dry_run = params.dry_run.unwrap_or(false);
+		let port_opt = params
+			.port
+			.as_deref()
+			.map(str::trim)
+			.filter(|s| !s.is_empty())
+			.map(str::to_owned);
+		let released = if dry_run {
+			Vec::new()
+		} else {
+			self.monitors.release_port_for_flash(port_opt.as_deref())
+		};
+
+		// Never pass `monitor: true` into `flash_firmware_bundle` from MCP:
+		// that launches interactive `espflash --monitor` which never exits. Map
+		// the legacy flag to a bounded 5s non-blocking capture instead.
+		let capture_boot_ms = params.capture_boot_ms.or_else(|| {
+			if params.monitor.unwrap_or(false) {
+				Some(DEFAULT_CAPTURE_MS)
+			} else {
+				None
+			}
+		});
+
 		let opts = FlashBundleOptions {
-			bundle_path: PathBuf::from(params.bundle_path.trim()),
-			port: params.port,
+			bundle_path: bundle_path.to_path_buf(),
+			elf_path: None,
+			port: port_opt.as_deref().map(str::to_owned),
 			baud: params.baud,
 			erase_parts: params.erase_parts,
-			monitor: params.monitor.unwrap_or(false),
-			dry_run: params.dry_run.unwrap_or(false),
+			monitor: false,
+			interactive: false,
+			dry_run,
 		};
 		let lines = match flash_firmware_bundle(&opts).await {
 			Ok(l) => l,
 			Err(e) => return tool_err(e),
 		};
 		let mut budget = ResponseBudget::new(clamp_max_chars(params.max_chars));
+		for rel in &released {
+			let _ = budget.push_line(&format!("monitor: released {}", rel.port));
+		}
 		for line in &lines {
 			if !budget.push_line(line) {
 				break;
 			}
 		}
+		if !dry_run {
+			let project_root = params
+				.project_path
+				.as_deref()
+				.map(str::trim)
+				.filter(|s| !s.is_empty())
+				.map(PathBuf::from)
+				.or_else(|| infer_project_root_from_bundle(&bundle_path))
+				.unwrap_or_else(|| resolve_project_root(None));
+			let elf_override = params
+				.elf_path
+				.as_deref()
+				.map(str::trim)
+				.filter(|s| !s.is_empty())
+				.map(PathBuf::from);
+			let post_opts = PostFlashSerialOptions {
+				port: port_opt,
+				serial_baud: params.serial_baud,
+				capture_boot_ms,
+				stop_on: params.stop_on,
+				idle_ms: params.idle_ms,
+				start_monitor: params.start_monitor,
+				released,
+				panic_ctx: PanicDecodeContext {
+					project_root,
+					elf_path: elf_override,
+					release: params.release.unwrap_or(true),
+					enabled: true,
+				},
+			};
+			self.run_post_flash_serial(&post_opts, &mut budget).await;
+		}
 		ok_text(budget.finish(None))
 	}
+
+	#[tool(
+		description = "One-shot bounded ESP32 serial log capture (never hangs). Stops at duration_ms (max 30000), stop_on pattern, idle_ms silence, or panic (with auto addr2line decode)."
+	)]
+	async fn sdk_read_serial(
+		&self,
+		Parameters(params): Parameters<ReadSerialParams>,
+	) -> CallToolResult {
+		let port_opt = params
+			.port
+			.as_deref()
+			.map(str::trim)
+			.filter(|s| !s.is_empty())
+			.map(str::to_owned);
+		let released = self.monitors.release_port_for_flash(port_opt.as_deref());
+		let opts = SerialCaptureOptions {
+			port: port_opt,
+			baud: params.baud.unwrap_or(DEFAULT_MONITOR_BAUD),
+			duration_ms: params.duration_ms.unwrap_or(DEFAULT_CAPTURE_MS),
+			idle_ms: params.idle_ms,
+			stop_on: params.stop_on,
+			reset_board: params.reset.unwrap_or(false),
+			..SerialCaptureOptions::default()
+		};
+		let report = match capture_serial_bounded(&opts).await {
+			Ok(r) => r,
+			Err(e) => return tool_err(e),
+		};
+
+		let mut budget = ResponseBudget::new(clamp_max_chars(
+			params.max_chars.or(Some(DEFAULT_SERIAL_MAX_CHARS)),
+		));
+		for rel in &released {
+			let _ = budget.push_line(&format!("monitor: released {}", rel.port));
+		}
+		let _ = budget.push_line(&format!(
+			"serial: port={} baud={} elapsed={}ms stop={} lines={} dropped={}",
+			report.port,
+			report.baud,
+			report.elapsed_ms,
+			report.stop_reason.as_str(),
+			report.lines.len(),
+			report.dropped_lines
+		));
+		for line in &report.lines {
+			if !budget.push_line(line) {
+				break;
+			}
+		}
+		let panic_ctx = PanicDecodeContext {
+			project_root: resolve_project_root(params.project_path.as_deref()),
+			elf_path: params
+				.elf_path
+				.as_deref()
+				.map(str::trim)
+				.filter(|s| !s.is_empty())
+				.map(PathBuf::from),
+			release: params.release.unwrap_or(true),
+			enabled: params.decode_panic.unwrap_or(true),
+		};
+		append_panic_decode(
+			report.panic_detected,
+			&report.backtrace_addresses,
+			&panic_ctx,
+			&mut budget,
+		)
+		.await;
+		ok_text(budget.finish(None))
+	}
+
+	#[tool(
+		description = "Start a background ring-buffer serial monitor session with inactivity TTL auto-close (default 120s, max 300s) for interactive debugging."
+	)]
+	async fn sdk_monitor_start(
+		&self,
+		Parameters(params): Parameters<MonitorStartParams>,
+	) -> CallToolResult {
+		let opts = MonitorStartOptions {
+			port: params.port,
+			baud: params.baud.unwrap_or(DEFAULT_MONITOR_BAUD),
+			ttl_secs: params.ttl_secs.unwrap_or(DEFAULT_MONITOR_TTL_SECS),
+			reset_board: params.reset.unwrap_or(false),
+			..MonitorStartOptions::default()
+		};
+		match self.monitors.start(&opts) {
+			Ok(report) => ok_text(format!(
+				"monitor: started port={} baud={} ttl={}s cursor={} replaced={}",
+				report.port, report.baud, report.ttl_secs, report.cursor, report.replaced_existing
+			)),
+			Err(e) => tool_err(e),
+		}
+	}
+
+	#[tool(
+		description = "Read new lines since since_cursor from an active background serial monitor (optional wait_ms up to 10000, stop_on, filter, and panic addr2line decode)."
+	)]
+	async fn sdk_monitor_read(
+		&self,
+		Parameters(params): Parameters<MonitorReadParams>,
+	) -> CallToolResult {
+		let opts = MonitorReadOptions {
+			port: params.port,
+			since_cursor: params.since_cursor.unwrap_or(0),
+			wait_ms: params.wait_ms.unwrap_or(0),
+			stop_on: params.stop_on,
+			filter: params.filter,
+		};
+		let report = match self.monitors.read(&opts).await {
+			Ok(r) => r,
+			Err(e) => return tool_err(e),
+		};
+
+		let mut budget = ResponseBudget::new(clamp_max_chars(
+			params.max_chars.or(Some(DEFAULT_SERIAL_MAX_CHARS)),
+		));
+		let status = match &report.closed_reason {
+			Some(reason) => format!("closed ({reason})"),
+			None => "active".to_owned(),
+		};
+		let _ = budget.push_line(&format!(
+			"monitor: port={} status={} next_cursor={} lines={} dropped={} panic={}",
+			report.port,
+			status,
+			report.next_cursor,
+			report.lines.len(),
+			report.dropped_count,
+			report.panic_detected
+		));
+		for line in &report.lines {
+			if !budget.push_line(&format!(
+				"[#{} +{}ms] {}",
+				line.seq, line.elapsed_ms, line.text
+			)) {
+				break;
+			}
+		}
+		let panic_ctx = PanicDecodeContext {
+			project_root: resolve_project_root(params.project_path.as_deref()),
+			elf_path: params
+				.elf_path
+				.as_deref()
+				.map(str::trim)
+				.filter(|s| !s.is_empty())
+				.map(PathBuf::from),
+			release: params.release.unwrap_or(true),
+			enabled: params.decode_panic.unwrap_or(true),
+		};
+		append_panic_decode(
+			report.panic_detected,
+			&report.backtrace_addresses,
+			&panic_ctx,
+			&mut budget,
+		)
+		.await;
+		ok_text(budget.finish(None))
+	}
+
+	#[tool(
+		description = "Stop an active background serial monitor session and release its COM port."
+	)]
+	async fn sdk_monitor_stop(
+		&self,
+		Parameters(params): Parameters<MonitorStopParams>,
+	) -> CallToolResult {
+		let stopped = self.monitors.stop(params.port.as_deref());
+		if stopped.is_empty() {
+			ok_text("monitor: no matching active session".to_owned())
+		} else {
+			ok_text(format!("monitor: stopped {}", stopped.join(", ")))
+		}
+	}
+
+	async fn run_post_flash_serial(
+		&self,
+		opts: &PostFlashSerialOptions,
+		budget: &mut ResponseBudget,
+	) {
+		let baud = opts
+			.serial_baud
+			.or_else(|| opts.released.first().map(|r| r.baud))
+			.unwrap_or(DEFAULT_MONITOR_BAUD);
+
+		if let Some(duration_ms) = opts.capture_boot_ms.filter(|ms| *ms > 0) {
+			let cap_opts = SerialCaptureOptions {
+				port: opts.port.as_deref().map(str::to_owned),
+				baud,
+				duration_ms,
+				idle_ms: opts.idle_ms,
+				stop_on: opts.stop_on.as_deref().map(str::to_owned),
+				reset_board: false,
+				..SerialCaptureOptions::default()
+			};
+			match capture_serial_bounded(&cap_opts).await {
+				Ok(report) => {
+					let _ = budget.push_line(&format!(
+						"boot-log: port={} baud={} elapsed={}ms stop={} lines={} dropped={}",
+						report.port,
+						report.baud,
+						report.elapsed_ms,
+						report.stop_reason.as_str(),
+						report.lines.len(),
+						report.dropped_lines
+					));
+					for line in &report.lines {
+						if !budget.push_line(line) {
+							break;
+						}
+					}
+					append_panic_decode(
+						report.panic_detected,
+						&report.backtrace_addresses,
+						&opts.panic_ctx,
+						budget,
+					)
+					.await;
+				}
+				Err(err) => {
+					let _ = budget.push_line(&format!("boot-log error: {err}"));
+				}
+			}
+		}
+
+		// Explicitly requested, OR resume a monitor that was released for flash
+		// (when the caller didn't opt out and didn't request a one-shot
+		// capture).
+		let should_start_monitor = match opts.start_monitor {
+			Some(flag) => flag,
+			None => !opts.released.is_empty() && opts.capture_boot_ms.is_none(),
+		};
+		if should_start_monitor {
+			let ttl_secs = opts
+				.released
+				.first()
+				.map_or(DEFAULT_MONITOR_TTL_SECS, |r| r.ttl_secs);
+			let start_opts = MonitorStartOptions {
+				port: opts
+					.port
+					.as_deref()
+					.map(str::to_owned)
+					.or_else(|| opts.released.first().map(|r| r.port.as_str().to_owned())),
+				baud,
+				ttl_secs,
+				reset_board: false,
+				..MonitorStartOptions::default()
+			};
+			match self.monitors.start(&start_opts) {
+				Ok(rep) => {
+					let _ = budget.push_line(&format!(
+						"monitor: resumed port={} baud={} ttl={}s cursor={}",
+						rep.port, rep.baud, rep.ttl_secs, rep.cursor
+					));
+				}
+				Err(err) => {
+					let _ = budget.push_line(&format!("monitor resume error: {err}"));
+				}
+			}
+		}
+	}
+}
+
+async fn append_panic_decode(
+	panic_detected: bool,
+	addresses: &[String],
+	ctx: &PanicDecodeContext,
+	budget: &mut ResponseBudget,
+) {
+	if !panic_detected {
+		return;
+	}
+	let _ = budget.push_line(&format!(
+		"panic: detected backtrace={}",
+		if addresses.is_empty() {
+			"none".to_owned()
+		} else {
+			addresses.join(", ")
+		}
+	));
+	if !ctx.enabled || addresses.is_empty() {
+		return;
+	}
+	match decode_panic_addresses(
+		&ctx.project_root,
+		ctx.elf_path.as_deref(),
+		ctx.release,
+		addresses,
+	)
+	.await
+	{
+		Ok(lines) => {
+			for line in lines {
+				if !budget.push_line(&format!("  {line}")) {
+					break;
+				}
+			}
+		}
+		Err(err) => {
+			let _ = budget.push_line(&format!("  addr2line skipped: {err}"));
+		}
+	}
+}
+
+fn infer_project_root_from_bundle(bundle_path: &Path) -> Option<PathBuf> {
+	let mut dir = bundle_path.parent();
+	for _ in 0..4 {
+		let cur = dir?;
+		if cur.join("Cargo.toml").is_file() {
+			return Some(cur.to_path_buf());
+		}
+		dir = cur.parent();
+	}
+	None
 }
 
 fn resolve_project_root(raw: Option<&str>) -> PathBuf {

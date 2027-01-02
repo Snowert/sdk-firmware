@@ -27,8 +27,8 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
   (cd "$MCP_DIR" && cargo build --release --workspace)
   echo "Installing cargo-sdk-lint..."
   (cd "$MCP_DIR" && cargo install --path crates/sdk-lint-mcp --bin cargo-sdk-lint --force)
-  echo "Installing cargo-sdk-flash..."
-  (cd "$MCP_DIR" && cargo install --path crates/sdk-flash-mcp --bin cargo-sdk-flash --force)
+  echo "Installing standalone cargo-sdk-flash from tools/..."
+  "$SDK_ROOT/tools/install-cli.sh"
 fi
 
 if [[ "$TARGET" == "all" || "$TARGET" == "antigravity" ]]; then

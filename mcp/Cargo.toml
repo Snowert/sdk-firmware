@@ -24,17 +24,18 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 sdk-mcp-core = { path = "crates/sdk-mcp-core" }
+sdk-awbp = { path = "../tools/crates/sdk-awbp" }
+sdk-flash = { path = "../tools/crates/sdk-flash" }
 rmcp = { version = "3.16.0", default-features = false, features = ["server", "macros", "transport-io"] }
 schemars = "1.2.3"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.157"
-tokio = { version = "1", features = ["rt", "macros", "io-std", "process"] }
+tokio = { version = "1", features = ["rt", "macros", "io-std", "process", "sync", "time"] }
 toml = "1.2.3"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 thiserror = "2"
 syn = { version = "3", features = ["full", "visit"] }
-miniz_oxide = "0.9"
 
 [workspace.lints.rust]
 missing_docs = "warn"
