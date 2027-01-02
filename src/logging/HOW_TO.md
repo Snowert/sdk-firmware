@@ -45,6 +45,25 @@ Any firmware that wants leveled, colorized serial output with a runtime-adjustab
    }
    ```
 
+## Millisecond timestamps
+
+Register a monotonic millisecond clock early in `main` (and optionally anchor it
+once RTC/NTP/browser time is known):
+
+```rust
+use sdk_firmware::logging::{set_uptime_provider, set_utc_offset_minutes, set_wall_clock};
+
+set_uptime_provider(uptime_ms);
+// Before wall-clock sync: `[+00:04.250] [INFO] ...`
+set_wall_clock(unix_utc_seconds, 60); // UTC+1
+// After wall-clock sync:  `[2027-01-02 14:22:29.456] [INFO] ...`
+set_utc_offset_minutes(120); // DST change without re-anchoring UTC
+```
+
+Formatting lives in `logging::clock` (`TIMESTAMP_BUF_LEN = 24`, pure integer
+`no_std` Gregorian conversion) and advances with millisecond resolution between
+RTC/NTP updates.
+
 ## Picking a level
 
 - `trace!`/`debug!`: step-by-step or development-time detail, expected to be off in production.

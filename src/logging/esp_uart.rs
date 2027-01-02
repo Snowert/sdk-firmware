@@ -3,8 +3,12 @@
 //! Works across any chip `esp-println`/`esp-hal` support (selected through the
 //! crate's `chip-*` features); nothing here is specific to one chip.
 
-use super::{LogLevel, is_enabled};
-use core::fmt::Arguments;
+use super::{
+	LogLevel,
+	clock::{TIMESTAMP_BUF_LEN, format_uptime_ms, format_wall_time_ms},
+	is_enabled,
+};
+use core::{cell::RefCell, fmt::Arguments};
 use embassy_sync::blocking_mutex::Mutex;
 use esp_sync::RawMutex;
 
@@ -22,16 +26,97 @@ const WARNING: &str = "\x1b[33m";
 const ERROR: &str = "\x1b[31m";
 const CYBER: &str = "\x1b[95m";
 
+struct LogClockState {
+	uptime_provider: Option<fn() -> u64>,
+	anchor_utc_ms: Option<i64>,
+	anchor_uptime_ms: u64,
+	utc_offset_minutes: i16,
+}
+
+impl LogClockState {
+	const fn new() -> Self {
+		Self {
+			uptime_provider: None,
+			anchor_utc_ms: None,
+			anchor_uptime_ms: 0,
+			utc_offset_minutes: 0,
+		}
+	}
+}
+
 static LOGGER_LOCK: Mutex<RawMutex, ()> = Mutex::new(());
+static LOG_CLOCK: Mutex<RawMutex, RefCell<LogClockState>> =
+	Mutex::new(RefCell::new(LogClockState::new()));
+
+/// Registers the monotonic millisecond clock source used to prefix log lines
+/// (`[+MM:SS.mmm]` before wall-clock sync, `[YYYY-MM-DD HH:MM:SS.mmm]`
+/// afterwards).
+pub fn set_uptime_provider(provider: fn() -> u64) {
+	LOG_CLOCK.lock(|cell| {
+		cell.borrow_mut().uptime_provider = Some(provider);
+	});
+}
+
+/// Anchors the logger wall clock to `utc_seconds` and `utc_offset_minutes`.
+///
+/// Requires [`set_uptime_provider`] to be registered so subsequent log lines
+/// advance smoothly with millisecond resolution between RTC/NTP updates.
+pub fn set_wall_clock(utc_seconds: i64, utc_offset_minutes: i16) {
+	LOG_CLOCK.lock(|cell| {
+		let mut state = cell.borrow_mut();
+		state.anchor_utc_ms = utc_seconds.checked_mul(1000);
+		state.anchor_uptime_ms = state.uptime_provider.map_or(0, |f| f());
+		state.utc_offset_minutes = utc_offset_minutes;
+	});
+}
+
+/// Updates the local timezone offset applied to wall-clock log timestamps.
+pub fn set_utc_offset_minutes(utc_offset_minutes: i16) {
+	LOG_CLOCK.lock(|cell| {
+		cell.borrow_mut().utc_offset_minutes = utc_offset_minutes;
+	});
+}
+
+#[inline]
+fn sample_timestamp(buf: &mut [u8; TIMESTAMP_BUF_LEN]) -> Option<&str> {
+	let (provider, anchor_utc_ms, anchor_uptime_ms, offset_min) = LOG_CLOCK.lock(|cell| {
+		let state = cell.borrow();
+		(
+			state.uptime_provider,
+			state.anchor_utc_ms,
+			state.anchor_uptime_ms,
+			state.utc_offset_minutes,
+		)
+	});
+	let uptime_ms = provider?();
+	if let Some(base_utc_ms) = anchor_utc_ms {
+		let elapsed_ms = i64::try_from(uptime_ms.saturating_sub(anchor_uptime_ms)).unwrap_or(0);
+		let offset_ms = i64::from(offset_min) * 60_000;
+		let local_ms = base_utc_ms
+			.saturating_add(elapsed_ms)
+			.saturating_add(offset_ms);
+		Some(format_wall_time_ms(local_ms, buf))
+	} else {
+		Some(format_uptime_ms(uptime_ms, buf))
+	}
+}
 
 #[inline]
 fn print(level: LogLevel, color: &str, name: &str, message: Arguments<'_>) {
 	if is_enabled(level) {
+		let mut ts_buf = [0u8; TIMESTAMP_BUF_LEN];
+		let ts = sample_timestamp(&mut ts_buf);
 		// A complete line is emitted while locked so output from both cores
 		// cannot interleave.
-		LOGGER_LOCK.lock(|_| {
-			// lint:allow(no-raw-println) — UART logging backend.
-			esp_println::println!("{}[{}] {}{}", color, name, message, RESET);
+		LOGGER_LOCK.lock(|_| match ts {
+			Some(stamp) => {
+				// lint:allow(no-raw-println) — UART logging backend.
+				esp_println::println!("{}[{}] [{}] {}{}", color, stamp, name, message, RESET);
+			}
+			None => {
+				// lint:allow(no-raw-println) — UART logging backend.
+				esp_println::println!("{}[{}] {}{}", color, name, message, RESET);
+			}
 		});
 	}
 }
