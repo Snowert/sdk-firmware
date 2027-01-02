@@ -2833,6 +2833,7 @@ dependencies = [
  "p256",
  "portable-atomic",
  "rand_core 0.10.1",
+ "rand_core 0.6.4",
  "sdk-openapi-macros",
  "sha2 0.11.3",
  "ssd1306",

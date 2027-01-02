@@ -10,7 +10,7 @@ pub use embedded_tls::{
 	Aes128GcmSha256, Certificate, CryptoProvider, NoClock, TlsClock, TlsConfig, TlsConnection,
 	TlsContext, TlsError, UnsecureProvider, pki::CertVerifier,
 };
-use rand_core::{CryptoRng, RngCore};
+use rand_core_06::{CryptoRng, CryptoRngCore, RngCore};
 
 /// Recommended TLS read-record buffer size (maximum TLS 1.3 record size).
 pub const RECOMMENDED_TLS_READ_BUF_LEN: usize = 16_640;
@@ -72,7 +72,7 @@ where
 	type CipherSuite = Aes128GcmSha256;
 	type Signature = [u8; 0];
 
-	fn rng(&mut self) -> impl rand_core::CryptoRngCore {
+	fn rng(&mut self) -> impl CryptoRngCore {
 		&mut self.rng
 	}
 
