@@ -579,7 +579,7 @@ pub async fn read_request_io<R: embedded_io_async::Read>(
 
 /// Returns `true` when the client requested (or defaulted to) a persistent
 /// HTTP connection that can be reused for another request.
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 pub(crate) fn request_wants_keep_alive(request: &ParsedRequest<'_>) -> bool {
 	let mut has_close = false;
 	let mut has_keep_alive = false;
@@ -607,7 +607,7 @@ pub(crate) fn request_wants_keep_alive(request: &ParsedRequest<'_>) -> bool {
 /// `out`, upgrading `Connection: close\r\n` to `Connection: keep-alive\r\n`
 /// when `keep_alive` is `true`. Returns `None` if the formatted header does
 /// not fit in `out`.
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 pub(crate) fn format_response_header<const N: usize>(
 	out: &mut [u8; N],
 	header: &[u8],
@@ -895,7 +895,7 @@ async fn write_all_io_timeout<W: embedded_io_async::Write>(
 /// Maximum accepted hostname length when formatting HTTPS redirect headers.
 #[cfg(feature = "net-http-server")]
 pub const MAX_REDIRECT_HOST_LEN: usize = 64;
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 const MAX_REDIRECT_TARGET_LEN: usize = 192;
 
 /// Reads only the `\r\n\r\n`-terminated HTTP/1.x request header block without
@@ -930,7 +930,7 @@ pub(crate) async fn read_request_head(
 
 /// Validates an HTTP/1.x request header block for redirecting to HTTPS,
 /// returning `(target, host)` while ignoring any `Content-Length` body.
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 pub(crate) fn parse_redirect_head(head: &[u8]) -> Result<(&str, Option<&str>), ParseRequestError> {
 	let separator = find_header_end(head).ok_or(ParseRequestError::Incomplete)?;
 	let headers =
@@ -972,7 +972,7 @@ pub(crate) fn parse_redirect_head(head: &[u8]) -> Result<(&str, Option<&str>), P
 
 /// Extracts and sanitizes the hostname portion of a `Host` header, stripping
 /// any trailing `:port` and rejecting empty, duplicate, or unsafe characters.
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 pub(crate) fn extract_redirect_host(headers: &str) -> Option<&str> {
 	let mut found = None;
 	for line in headers.lines() {
@@ -1002,7 +1002,7 @@ pub(crate) fn extract_redirect_host(headers: &str) -> Option<&str> {
 
 /// Formats a `308 Permanent Redirect` header prefix targeting
 /// `https://<host>[:<https_port>]<target>`.
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 pub(crate) fn format_https_redirect_header<const N: usize>(
 	out: &mut heapless::String<N>,
 	host: &str,
@@ -1032,13 +1032,13 @@ pub(crate) fn format_https_redirect_header<const N: usize>(
 	}
 }
 
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 fn is_safe_host(host: &str) -> bool {
 	host.bytes()
 		.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b':' | b'[' | b']'))
 }
 
-#[cfg(feature = "net-http-server")]
+#[cfg(all(feature = "net-http-server", any(feature = "net-https-server", test)))]
 fn is_safe_target(target: &str) -> bool {
 	target
 		.bytes()

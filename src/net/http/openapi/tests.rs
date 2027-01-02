@@ -1024,8 +1024,13 @@ mod swagger_awbp_tests {
 	use crate::net::http::openapi::{SwaggerAssets, openapi_router};
 	#[cfg(feature = "net-http-server")]
 	use crate::net::http::server::{ResponseSender, StreamingHandler};
+	#[cfg(feature = "net-http-assets-brotli")]
+	use crate::net::http::{HEADER_OK_CSS_BR, HEADER_OK_HTML_BR, HEADER_OK_JS_BR};
+	#[cfg(feature = "net-http-assets-gzip")]
+	use crate::net::http::{HEADER_OK_CSS_GZIP, HEADER_OK_HTML_GZIP, HEADER_OK_JS_GZIP};
+	#[cfg(feature = "net-http-server")]
+	use crate::net::http::{HEADER_OK_TEXT, ParsedRequest};
 	use crate::net::http::{
-		HEADER_OK_CSS_GZIP, HEADER_OK_HTML_GZIP, HEADER_OK_JS_GZIP,
 		openapi::{
 			is_swagger_asset_request, resolve_swagger_asset_path, swagger_redirect_location,
 		},
@@ -1035,8 +1040,6 @@ mod swagger_awbp_tests {
 			WebContentType, WebEncoding,
 		},
 	};
-	#[cfg(feature = "net-http-server")]
-	use crate::net::http::{HEADER_OK_TEXT, ParsedRequest};
 	use std::vec::Vec;
 
 	struct SliceReader<'a>(&'a [u8]);
@@ -1117,8 +1120,59 @@ mod swagger_awbp_tests {
 		assert_eq!(resolve_swagger_asset_path("/other.js", "/", &mut buf), None);
 	}
 
+	#[cfg(feature = "net-http-assets-brotli")]
 	#[test]
-	fn finds_swagger_assets_dynamically_from_awbp_pack() {
+	fn finds_brotli_swagger_assets_dynamically_from_awbp_pack() {
+		let pack = build_pack(&[
+			(
+				"/docs/index.html",
+				WebContentType::Html,
+				WebEncoding::Brotli,
+				b"html",
+			),
+			(
+				"/docs/swagger-ui.css",
+				WebContentType::Css,
+				WebEncoding::Brotli,
+				b"css",
+			),
+			(
+				"/docs/swagger-ui-bundle.js",
+				WebContentType::Js,
+				WebEncoding::Brotli,
+				b"js",
+			),
+		]);
+		let mut reader = SliceReader(&pack);
+
+		if let Ok(req) = parse_request(b"GET /docs/ HTTP/1.1\r\nHost: d\r\n\r\n") {
+			let entry = MINIMAL_DOC.find_swagger_asset(&mut reader, &req);
+			assert!(matches!(entry, Some(Ok(e)) if e.http_header() == HEADER_OK_HTML_BR));
+		}
+		if let Ok(req) = parse_request(b"GET /docs/swagger-ui.css HTTP/1.1\r\nHost: d\r\n\r\n") {
+			let entry = MINIMAL_DOC.find_swagger_asset(&mut reader, &req);
+			assert!(matches!(entry, Some(Ok(e)) if e.http_header() == HEADER_OK_CSS_BR));
+		}
+		if let Ok(req) =
+			parse_request(b"GET /docs/swagger-ui-bundle.js HTTP/1.1\r\nHost: d\r\n\r\n")
+		{
+			let entry = MINIMAL_DOC.find_swagger_asset(&mut reader, &req);
+			assert!(matches!(entry, Some(Ok(e)) if e.http_header() == HEADER_OK_JS_BR));
+		}
+		if let Ok(req) = parse_request(b"GET /docs/missing.js HTTP/1.1\r\nHost: d\r\n\r\n") {
+			assert_eq!(
+				MINIMAL_DOC.find_swagger_asset(&mut reader, &req),
+				Some(Err(WebAssetError::NotFound))
+			);
+		}
+		if let Ok(req) = parse_request(b"GET /api/led HTTP/1.1\r\nHost: d\r\n\r\n") {
+			assert_eq!(MINIMAL_DOC.find_swagger_asset(&mut reader, &req), None);
+		}
+	}
+
+	#[cfg(feature = "net-http-assets-gzip")]
+	#[test]
+	fn finds_gzip_swagger_assets_dynamically_from_awbp_pack() {
 		let pack = build_pack(&[
 			(
 				"/docs/index.html",
