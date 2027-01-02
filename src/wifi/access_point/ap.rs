@@ -14,6 +14,16 @@ use esp_radio::wifi::{
 	ap::AccessPointConfig,
 };
 
+/// Default Wi-Fi TX queue depth (frames) to avoid dropping TCP bursts when two
+/// concurrent HTTPS sockets (up to 8 KiB TX buffer each = ~12 segments) share
+/// `esp-radio`'s transmit waker alongside AP/DHCP/mDNS traffic.
+pub(crate) const DEFAULT_WIFI_TX_QUEUE_SIZE: usize = 24;
+/// Default Wi-Fi RX queue depth (frames).
+pub(crate) const DEFAULT_WIFI_RX_QUEUE_SIZE: usize = 12;
+/// Default max TX power in 0.25 dBm units (`60` = 15.0 dBm), safely below
+/// `esp-radio`'s ~65 (~16 dBm) brownout threshold and EU 20 dBm limit.
+pub(crate) const DEFAULT_MAX_TX_POWER_QUARTER_DBM: i8 = 60;
+
 /// Access point parameters. `ssid`/`password` must fit in esp-radio's bounded
 /// strings (32 and 64 bytes respectively).
 #[derive(Clone, Copy)]
@@ -92,11 +102,15 @@ pub fn start_ap(
 			.with_ssid(ssid)
 			.with_authentication(AuthenticationMethodConfig::Wpa2Personal(password)),
 	);
-	let controller = WifiController::new(
+	let mut controller = WifiController::new(
 		wifi,
-		ControllerConfig::default().with_initial_config(wifi_config),
+		ControllerConfig::default()
+			.with_tx_queue_size(DEFAULT_WIFI_TX_QUEUE_SIZE)
+			.with_rx_queue_size(DEFAULT_WIFI_RX_QUEUE_SIZE)
+			.with_initial_config(wifi_config),
 	)
 	.map_err(|_| ApError::ControllerInit)?;
+	let _ = controller.set_max_tx_power(DEFAULT_MAX_TX_POWER_QUARTER_DBM);
 
 	let net_config = embassy_net::Config::ipv4_static(StaticConfigV4 {
 		address: Ipv4Cidr::new(config.address, config.prefix_len),

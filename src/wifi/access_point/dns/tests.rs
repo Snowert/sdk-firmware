@@ -69,7 +69,7 @@ fn ignores_other_hostnames() {
 		answer(
 			&request,
 			DnsConfig {
-				hostname: "device.local",
+				hostname: "device",
 				address: Ipv4Address::new(192, 168, 4, 1),
 			},
 			&mut response,

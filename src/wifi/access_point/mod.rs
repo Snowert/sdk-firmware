@@ -23,4 +23,4 @@ pub use manager::*;
 pub mod dns;
 
 #[cfg(feature = "wifi-ap-dns")]
-pub use dns::{DnsConfig, run_dns};
+pub use dns::{DnsConfig, run_dns, run_dns_dynamic};

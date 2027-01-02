@@ -49,6 +49,50 @@ pub async fn run_dns(stack: Stack<'static>, config: DnsConfig<'_>) -> ! {
 	}
 }
 
+/// Runs a UDP DNS server whose target hostname is read dynamically on every
+/// incoming query so hostname updates apply immediately without rebooting.
+pub async fn run_dns_dynamic<F>(
+	stack: Stack<'static>,
+	address: Ipv4Address,
+	mut read_hostname: F,
+) -> !
+where
+	F: FnMut(&mut heapless::String<64>),
+{
+	let mut rx_meta = [PacketMetadata::EMPTY; 1];
+	let mut tx_meta = [PacketMetadata::EMPTY; 1];
+	let mut rx_buffer = [0; 512];
+	let mut tx_buffer = [0; 512];
+	let mut request = [0; 512];
+	let mut response = [0; 512];
+	let mut hostname = heapless::String::<64>::new();
+	let mut socket = UdpSocket::new(
+		stack,
+		&mut rx_meta,
+		&mut rx_buffer,
+		&mut tx_meta,
+		&mut tx_buffer,
+	);
+
+	// lint:allow(no-expect) — UDP port 53 bind on fresh AP stack.
+	socket.bind(53).expect("DNS socket must bind once");
+
+	loop {
+		let Ok((length, endpoint)) = socket.recv_from(&mut request).await else {
+			continue;
+		};
+		read_hostname(&mut hostname);
+		let config = DnsConfig {
+			hostname: hostname.as_str(),
+			address,
+		};
+		let Some(response_length) = answer(&request[..length], config, &mut response) else {
+			continue;
+		};
+		let _ = socket.send_to(&response[..response_length], endpoint).await;
+	}
+}
+
 pub(super) fn answer(request: &[u8], config: DnsConfig<'_>, response: &mut [u8]) -> Option<usize> {
 	if request.len() < 12 || response.len() < 16 {
 		return None;

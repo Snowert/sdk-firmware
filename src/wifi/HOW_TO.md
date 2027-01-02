@@ -144,8 +144,7 @@ The manager does not choose setup SSIDs/passwords, run DHCP/DNS/HTTP tasks, or l
 ship a shared default setup password. The firmware remains responsible for its credential-entry
 UX, authorization policy, and retry cadence.
 
-Use a unicast DNS name such as `device` for this responder. The `.local` suffix is
-reserved for multicast DNS (mDNS); this DNS task answers unicast requests sent to the AP's DNS
+Use a unicast DNS name such as `device` for this responder. This DNS task answers unicast requests sent to the AP's DNS
 address advertised by DHCP.
 
 `ApConfig::hostname` configures the AP's local DNS responder. The optional

@@ -4,9 +4,10 @@ use super::{ApStationConfig, ApStationInterfaces};
 use crate::storage::{CredentialError, CredentialStore, WifiCredentials};
 use embassy_net::{Ipv4Address, Runner, Stack};
 use embassy_time::{Duration, TimeoutError, with_timeout};
+pub use esp_radio::wifi::PowerSaveMode;
 use esp_radio::wifi::{
-	AuthenticationMethodConfig, Config as WifiConfig, WifiController, ap::AccessPointConfig,
-	scan::ScanConfig, sta::StationConfig,
+	AuthenticationMethodConfig, Config as WifiConfig, ConnectionError, DisconnectReason,
+	WifiController, WifiError, ap::AccessPointConfig, scan::ScanConfig, sta::StationConfig,
 };
 use heapless::{String, Vec};
 
@@ -80,8 +81,20 @@ impl WifiManagerStatus {
 pub enum WifiManagerError {
 	/// The ESP radio rejected an interface configuration or operation.
 	Radio,
+	/// The ESP radio returned a driver error during configuration or connect.
+	RadioDriver(WifiError),
+	/// The upstream AP disconnected or rejected the station association.
+	Disconnected {
+		/// IEEE 802.11 / ESP-IDF disconnect reason reported by the radio.
+		reason: DisconnectReason,
+		/// Signal strength in dBm at disconnect time.
+		rssi: i8,
+	},
 	/// Scanning or station connection exceeded the configured timeout.
 	Timeout,
+	/// The station associated, but DHCPv4 did not assign an IPv4 address within
+	/// the timeout.
+	DhcpTimeout,
 	/// A scan operation failed.
 	Scan,
 	/// No persistent credential store was supplied for this operation.
@@ -107,6 +120,8 @@ pub struct AccessPointStationManager<'p, 'd> {
 	setup_password: String<64>,
 	connect_timeout: Duration,
 	status: WifiManagerStatus,
+	active_credentials: Option<WifiCredentials>,
+	station_only: bool,
 }
 
 impl<'p, 'd> AccessPointStationManager<'p, 'd> {
@@ -150,6 +165,8 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 			setup_password,
 			connect_timeout,
 			status: WifiManagerStatus::new(),
+			active_credentials: None,
+			station_only: false,
 		})
 	}
 
@@ -228,37 +245,206 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 	) -> Result<&WifiManagerStatus, WifiManagerError> {
 		let config = self.station_radio_config(&credentials)?;
 		self.status.state = WifiState::Connecting;
-		self.status.ssid = Some(credentials.ssid);
+		let mut status_ssid = String::new();
+		let _ = status_ssid.push_str(credentials.ssid.as_str());
+		self.status.ssid = Some(status_ssid);
 		self.status.station_address = None;
-		if self.controller.set_config(&config).is_err() {
-			self.restore_setup_ap().await?;
-			return Err(WifiManagerError::Radio);
+		if let Err(err) = self.controller.set_config(&config) {
+			let _ = self.restore_setup_ap().await;
+			return Err(WifiManagerError::RadioDriver(err));
 		}
 		match with_timeout(self.connect_timeout, self.controller.connect_async()).await {
 			Ok(Ok(_)) => {}
+			Ok(Err(ConnectionError::Failed(info))) => {
+				let _ = self.restore_setup_ap().await;
+				return Err(WifiManagerError::Disconnected {
+					reason: info.reason,
+					rssi: info.rssi,
+				});
+			}
+			Ok(Err(ConnectionError::WifiError(err))) => {
+				let _ = self.restore_setup_ap().await;
+				return Err(WifiManagerError::RadioDriver(err));
+			}
 			Ok(Err(_)) => {
-				self.restore_setup_ap().await?;
+				let _ = self.restore_setup_ap().await;
 				return Err(WifiManagerError::Radio);
 			}
 			Err(TimeoutError) => {
-				self.restore_setup_ap().await?;
+				let _ = self.restore_setup_ap().await;
 				return Err(WifiManagerError::Timeout);
 			}
 		}
 		match with_timeout(self.connect_timeout, self.station_stack.wait_config_up()).await {
 			Ok(()) => {}
 			Err(TimeoutError) => {
-				self.restore_setup_ap().await?;
-				return Err(WifiManagerError::Timeout);
+				let _ = self.restore_setup_ap().await;
+				return Err(WifiManagerError::DhcpTimeout);
 			}
 		}
 		let Some(config) = self.station_stack.config_v4() else {
-			self.restore_setup_ap().await?;
+			let _ = self.restore_setup_ap().await;
 			return Err(WifiManagerError::Radio);
 		};
+		self.active_credentials = Some(credentials);
+		self.station_only = false;
 		self.status.state = WifiState::Connected;
 		self.status.station_address = Some(config.address.address());
 		Ok(self.status())
+	}
+
+	/// Sets the Wi-Fi modem power-saving mode dynamically.
+	pub fn set_power_saving(&mut self, mode: PowerSaveMode) -> Result<(), WifiManagerError> {
+		self.controller
+			.set_power_saving(mode)
+			.map_err(WifiManagerError::RadioDriver)
+	}
+
+	/// Returns `true` when the radio is currently operating in station-only
+	/// mode (setup SoftAP shut down).
+	pub fn is_station_only(&self) -> bool {
+		self.station_only
+	}
+
+	/// Returns `true` when the manager holds active upstream station
+	/// credentials from a previous successful connection.
+	pub fn has_active_credentials(&self) -> bool {
+		self.active_credentials.is_some()
+	}
+
+	/// Connects in station-only mode (`WIFI_MODE_STA`, SoftAP disabled) using
+	/// credentials already durably persisted by the caller.
+	///
+	/// Why station-only matters on ESP32-S3:
+	/// - `esp-radio`'s modem-sleep (`PowerSaveMode::Minimum`/`Maximum`) only
+	///   activates when the radio is in `WIFI_MODE_STA` (not `APSTA`), and
+	///   turning off the SoftAP removes beacon airtime sharing with TCP data.
+	/// - Pass `restore_ap_on_failure = false` during intermediate boot retry
+	///   attempts so `esp-radio` does not tear down and restart the radio
+	///   between `APSTA <-> STA` on each retry; pass `true` on the final
+	///   attempt so the setup portal (`Aube-Setup`) always comes back on
+	///   failure.
+	pub async fn connect_station_only_after_persist(
+		&mut self,
+		credentials: WifiCredentials,
+		restore_ap_on_failure: bool,
+	) -> Result<&WifiManagerStatus, WifiManagerError> {
+		let credentials =
+			WifiCredentials::new(credentials.ssid.as_str(), credentials.password.as_str())
+				.map_err(WifiManagerError::Credentials)?;
+		let config = self.station_only_radio_config(&credentials)?;
+		self.status.state = WifiState::Connecting;
+		let mut status_ssid = String::new();
+		let _ = status_ssid.push_str(credentials.ssid.as_str());
+		self.status.ssid = Some(status_ssid);
+		self.status.station_address = None;
+		if let Err(err) = self.controller.set_config(&config) {
+			if restore_ap_on_failure {
+				let _ = self.restore_setup_ap().await;
+			} else {
+				self.station_only = true;
+			}
+			return Err(WifiManagerError::RadioDriver(err));
+		}
+		match with_timeout(self.connect_timeout, self.controller.connect_async()).await {
+			Ok(Ok(_)) => {}
+			Ok(Err(ConnectionError::Failed(info))) => {
+				if restore_ap_on_failure {
+					let _ = self.restore_setup_ap().await;
+				} else {
+					self.station_only = true;
+				}
+				return Err(WifiManagerError::Disconnected {
+					reason: info.reason,
+					rssi: info.rssi,
+				});
+			}
+			Ok(Err(ConnectionError::WifiError(err))) => {
+				if restore_ap_on_failure {
+					let _ = self.restore_setup_ap().await;
+				} else {
+					self.station_only = true;
+				}
+				return Err(WifiManagerError::RadioDriver(err));
+			}
+			Ok(Err(_)) => {
+				if restore_ap_on_failure {
+					let _ = self.restore_setup_ap().await;
+				} else {
+					self.station_only = true;
+				}
+				return Err(WifiManagerError::Radio);
+			}
+			Err(TimeoutError) => {
+				if restore_ap_on_failure {
+					let _ = self.restore_setup_ap().await;
+				} else {
+					self.station_only = true;
+				}
+				return Err(WifiManagerError::Timeout);
+			}
+		}
+		match with_timeout(self.connect_timeout, self.station_stack.wait_config_up()).await {
+			Ok(()) => {}
+			Err(TimeoutError) => {
+				if restore_ap_on_failure {
+					let _ = self.restore_setup_ap().await;
+				} else {
+					self.station_only = true;
+				}
+				return Err(WifiManagerError::DhcpTimeout);
+			}
+		}
+		let Some(config) = self.station_stack.config_v4() else {
+			if restore_ap_on_failure {
+				let _ = self.restore_setup_ap().await;
+			} else {
+				self.station_only = true;
+			}
+			return Err(WifiManagerError::Radio);
+		};
+		self.active_credentials = Some(credentials);
+		self.station_only = true;
+		self.status.state = WifiState::Connected;
+		self.status.station_address = Some(config.address.address());
+		Ok(self.status())
+	}
+
+	/// Transitions an active `APSTA` session to station-only mode using the
+	/// stored [`Self::has_active_credentials`], restoring the setup AP if
+	/// re-association fails.
+	///
+	/// Call this *after* an HTTP provisioning response (e.g.
+	/// `POST /api/wifi/connect`) has flushed to the AP client, otherwise the
+	/// SoftAP disappears before the client receives its `200 OK`.
+	pub async fn switch_to_station_only(&mut self) -> Result<&WifiManagerStatus, WifiManagerError> {
+		if self.station_only && self.status.state == WifiState::Connected {
+			return Ok(self.status());
+		}
+		let Some(saved) = self.active_credentials.as_ref() else {
+			return Err(WifiManagerError::Radio);
+		};
+		let credentials = WifiCredentials::new(saved.ssid.as_str(), saved.password.as_str())
+			.map_err(WifiManagerError::Credentials)?;
+		self.connect_station_only_after_persist(credentials, true)
+			.await
+	}
+
+	/// Reconnects using active credentials in station-only mode (falling back
+	/// to the setup AP on failure), or restores the setup AP directly if no
+	/// credentials are active.
+	pub async fn reconnect_or_restore_setup_ap(
+		&mut self,
+	) -> Result<&WifiManagerStatus, WifiManagerError> {
+		if let Some(saved) = self.active_credentials.as_ref() {
+			let credentials = WifiCredentials::new(saved.ssid.as_str(), saved.password.as_str())
+				.map_err(WifiManagerError::Credentials)?;
+			self.connect_station_only_after_persist(credentials, true)
+				.await
+		} else {
+			self.restore_setup_ap().await?;
+			Ok(self.status())
+		}
 	}
 
 	/// Scans for at most [`MAX_SCAN_RESULTS`] networks.
@@ -297,6 +483,8 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 			.ok_or(WifiManagerError::StoreUnavailable)?
 			.clear()
 			.map_err(WifiManagerError::Credentials)?;
+		self.active_credentials = None;
+		self.station_only = false;
 		self.restore_setup_ap().await?;
 		self.status = WifiManagerStatus::new();
 		Ok(self.status())
@@ -309,6 +497,8 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 	pub async fn restore_setup_only_mode(
 		&mut self,
 	) -> Result<&WifiManagerStatus, WifiManagerError> {
+		self.active_credentials = None;
+		self.station_only = false;
 		self.restore_setup_ap().await?;
 		self.status = WifiManagerStatus::new();
 		Ok(self.status())
@@ -361,8 +551,28 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 		Ok(WifiConfig::AccessPointStation(station, ap))
 	}
 
+	fn station_only_radio_config(
+		&self,
+		credentials: &WifiCredentials,
+	) -> Result<WifiConfig, WifiManagerError> {
+		let station_ssid = credentials
+			.ssid
+			.as_str()
+			.try_into()
+			.map_err(|_| WifiManagerError::Radio)?;
+		let station_password = credentials
+			.password
+			.as_str()
+			.try_into()
+			.map_err(|_| WifiManagerError::Radio)?;
+		let station = StationConfig::default()
+			.with_ssid(station_ssid)
+			.with_authentication(AuthenticationMethodConfig::Wpa2Personal(station_password));
+		Ok(WifiConfig::Station(station))
+	}
+
 	async fn restore_setup_ap(&mut self) -> Result<(), WifiManagerError> {
-		let _ = self.controller.disconnect_async().await;
+		let _ = with_timeout(Duration::from_secs(3), self.controller.disconnect_async()).await;
 		let setup_ssid = self
 			.setup_ssid
 			.as_str()
@@ -376,9 +586,16 @@ impl<'p, 'd> AccessPointStationManager<'p, 'd> {
 		let ap = AccessPointConfig::default()
 			.with_ssid(setup_ssid)
 			.with_authentication(AuthenticationMethodConfig::Wpa2Personal(setup_password));
+		// Keep `WIFI_MODE_APSTA` active so `esp-radio` does not stop and
+		// restart the radio between retries (which drops the AP and stalls
+		// reconnects).
 		self.controller
-			.set_config(&WifiConfig::AccessPoint(ap))
-			.map_err(|_| WifiManagerError::Radio)?;
+			.set_config(&WifiConfig::AccessPointStation(
+				StationConfig::default(),
+				ap,
+			))
+			.map_err(WifiManagerError::RadioDriver)?;
+		self.station_only = false;
 		self.status.state = WifiState::SetupApAfterFailure;
 		self.status.station_address = None;
 		Ok(())

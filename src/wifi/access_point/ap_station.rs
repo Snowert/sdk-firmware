@@ -1,6 +1,9 @@
 //! Concurrent access-point and station interface setup.
 
-use super::{ApConfig, ApError};
+use super::{
+	ApConfig, ApError, DEFAULT_MAX_TX_POWER_QUARTER_DBM, DEFAULT_WIFI_RX_QUEUE_SIZE,
+	DEFAULT_WIFI_TX_QUEUE_SIZE,
+};
 use embassy_net::{Config, Ipv4Cidr, Runner, Stack, StackResources, StaticConfigV4};
 use esp_radio::wifi::{
 	AuthenticationMethodConfig, Config as WifiConfig, ControllerConfig, Interface, WifiController,
@@ -113,11 +116,15 @@ pub fn start_ap_station_with_hostname(
 		None => StationConfig::default(),
 	};
 	let radio_config = WifiConfig::AccessPointStation(station_config, ap_config);
-	let controller = WifiController::new(
+	let mut controller = WifiController::new(
 		wifi,
-		ControllerConfig::default().with_initial_config(radio_config),
+		ControllerConfig::default()
+			.with_tx_queue_size(DEFAULT_WIFI_TX_QUEUE_SIZE)
+			.with_rx_queue_size(DEFAULT_WIFI_RX_QUEUE_SIZE)
+			.with_initial_config(radio_config),
 	)
 	.map_err(|_| ApError::ControllerInit)?;
+	let _ = controller.set_max_tx_power(DEFAULT_MAX_TX_POWER_QUARTER_DBM);
 
 	let ap_net_config = Config::ipv4_static(StaticConfigV4 {
 		address: Ipv4Cidr::new(config.ap.address, config.ap.prefix_len),
