@@ -35,7 +35,9 @@ src/
   net/
     dhcp.rs             configurable bounded DHCP responder for static IPv4 networks
     http/               HTTP/1.1 parser, server, streaming client, and TLS 1.3 adapter
+    mdns.rs             allocation-free RFC 6762 mDNS responder for IPv4 hostnames
     ntp.rs              NTPv4 client over a caller-owned UDP socket
+    tls_cert/           ECDSA P-256 X.509 self-signed/custom certificate lifecycle (no hardware)
   ota/                  dual-slot ESP-IDF OTA writer, SHA-256/Ed25519 verification, HTTPS orchestrator
   logging/                level model (generic) + esp_uart.rs backend (any Espressif chip)
   psram/
@@ -95,7 +97,10 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `storage-records`         | Bounded typed KV, record tables, and rollback snapshots                     | any supported Espressif chip  |
 | `net-http`                | Bounded, allocation-free HTTP/1.1 request/response helpers                  | none                          |
 | `net-http-server`         | Fixed-memory sequential HTTP server and async request-handler contract      | any `embassy-net` driver      |
-| `net-http-assets`         | Read-only `AWBP` gzipped web-asset pack reader and HTTP streaming helpers   | any `embassy-net` driver      |
+| `net-https-server`        | Fixed-memory sequential HTTPS server (TLS 1.3 / 1.2) via `mbedtls-rs`       | any `embassy-net` driver      |
+| `net-http-assets`         | Read-only `AWBP` web-asset pack reader and HTTP helpers (Brotli default)    | any `embassy-net` driver      |
+| `net-http-assets-brotli`  | Brotli (`Content-Encoding: br`) support for `AWBP` web-asset packs          | any `embassy-net` driver      |
+| `net-http-assets-gzip`    | Gzip (`Content-Encoding: gzip`) support for `AWBP` web-asset packs          | any `embassy-net` driver      |
 | `net-http-openapi`        | Compile-time static OpenAPI 3.0.3 spec, schema derive, and router macros    | none                          |
 | `net-http-swagger`        | Dynamic official Swagger UI (`swagger-ui-dist`) streamed from `AWBP` flash  | any `embassy-net` driver      |
 | `net-http-client`         | Bounded HTTP/1.1 streaming client (DNS, redirects, chunked)                 | any `embassy-net` driver      |
@@ -104,7 +109,10 @@ whichever enabled dependency needs a chip selection (`esp-hal`, `esp-println`, `
 | `ota-verify-ed25519`      | Strict Ed25519 signature verification over OTA SHA-256 digest (`no_std`)    | none                          |
 | `ota-http`                | End-to-end HTTPS OTA with mandatory Ed25519 signature verification          | any supported Espressif chip  |
 | `net-dhcp`                | Configurable bounded DHCP responder for static IPv4 access points           | none                          |
+| `net-mdns`                | Allocation-free RFC 6762 mDNS responder for live IPv4 hostnames    | any `embassy-net` driver      |
 | `net-ntp`                 | NTPv4 request/response client with source, mode, and era validation          | any `embassy-net` driver      |
+| `net-tls-cert`            | ECDSA P-256 X.509 self-signed/custom cert lifecycle and RTC/NTP validity    | none                          |
+| `net-tls-cert-rsa`        | RSA-2048 X.509 keygen/signing via `mbedtls-rs` (HW RSA on ESP32-S3)         | none                          |
 | `lighting-gamma`          | Hardware-independent normalized brightness-to-duty mapping                 | none                          |
 | `psram-probe`             | Experimental, board-specific PSRAM controller probe                         | esp32/esp32s2/esp32s3 only    |
 | `psram-allocator`         | Fixed-block allocator over an already-mapped external memory region         | none                          |
@@ -141,6 +149,27 @@ let color: Color = "orange".into();
 
 Each module owns no chip resources (peripherals, GPIOs, RMT/I2C instances): the firmware
 configures hardware with `esp-hal` and passes the already-configured handles in.
+
+## Host CLI (`cargo-sdk-flash`)
+
+The standalone host workspace [`tools/`](tools/README.md) (host `stable` toolchain, zero MCP
+dependencies) provides `sdk-awbp`, `sdk-flash`, and the `cargo-sdk-flash` CLI used by both
+developer workstations and `mcp/`.
+
+Install once per workstation (alongside `espflash`):
+
+```powershell
+# Windows
+.\tools\install-cli.ps1
+
+# Linux / macOS
+./tools/install-cli.sh
+```
+
+`cargo-sdk-flash` embeds a source fingerprint of `tools/crates/{sdk-awbp,sdk-flash}` and warns
+when your installed binary falls behind the SDK sources. Update manually with
+`cargo-sdk-flash self-update`, or set `SDK_FLASH_AUTO_UPDATE=1` (or `--auto-update`) to rebuild
+and re-exec automatically.
 
 ## Design notes
 

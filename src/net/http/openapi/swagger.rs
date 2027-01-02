@@ -1,18 +1,17 @@
 //! Dynamic Swagger UI serving backed by a read-only `AWBP` flash partition.
 //!
-//! No Swagger HTML, CSS, or JavaScript bytes are embedded in firmware `.rodata`.
-//! Package `resources/swagger/dist` into an `AWBP` v1 partition (either merged
-//! into `web` under `/docs` or in a dedicated `swagger` partition) and stream
-//! requests with [`try_send_with_assets`] or the built-in
+//! No Swagger HTML, CSS, or JavaScript bytes are embedded in firmware
+//! `.rodata`. Package `resources/swagger/dist` into an `AWBP` v1 partition
+//! (either merged into `web` under `/docs` or in a dedicated `swagger`
+//! partition) and stream requests with [`try_send_with_assets`] or the built-in
 //! [`crate::net::http::server::serve_streaming_with_swagger`] helper.
 
 use super::doc::{OpenApiDoc, is_docs_spec_path, strip_trailing_slash};
-use crate::net::http::server::ResponseSender;
-use crate::net::http::web_assets::{
-	MAX_ROUTE_LEN, WebAssetEntry, WebAssetError, WebAssetReader, find_web_asset,
-};
 use crate::net::http::{
-	HEADER_NOT_FOUND, HEADER_SERVICE_UNAVAILABLE, ParsedRequest, ResponseError, StreamResponseError,
+	HEADER_NOT_FOUND, HEADER_SERVICE_UNAVAILABLE, ParsedRequest, ResponseError,
+	StreamResponseError,
+	server::ResponseSender,
+	web_assets::{MAX_ROUTE_LEN, WebAssetEntry, WebAssetError, WebAssetReader, find_web_asset},
 };
 use core::fmt::Write as _;
 
@@ -132,7 +131,7 @@ pub async fn send_swagger_asset_from_reader<R: WebAssetReader>(
 	match find_swagger_asset(doc, &mut reader, request) {
 		Some(Ok(entry)) => {
 			let _ = sender
-				.send_web_asset_entry(&mut reader, entry, response_body)
+				.send_web_asset_entry_cached(request, &mut reader, entry, response_body)
 				.await;
 		}
 		Some(Err(WebAssetError::NotFound)) => {
@@ -191,7 +190,7 @@ pub async fn try_send_with_assets<R: WebAssetReader>(
 	match find_swagger_asset(doc, reader, request) {
 		Some(Ok(entry)) => {
 			sender
-				.send_web_asset_entry(reader, entry, chunk_buffer)
+				.send_web_asset_entry_cached(request, reader, entry, chunk_buffer)
 				.await?;
 			Ok(SwaggerServeResult::Served)
 		}

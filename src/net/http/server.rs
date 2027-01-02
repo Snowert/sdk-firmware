@@ -4,13 +4,18 @@
 use super::openapi::OpenApiDoc;
 #[cfg(feature = "net-http-swagger")]
 use super::openapi::SwaggerAssets;
-#[cfg(feature = "net-http-assets")]
-use super::web_assets::{WebAssetEntry, WebAssetError, WebAssetReader};
+#[cfg(any(feature = "net-http-assets-brotli", feature = "net-http-assets-gzip"))]
+use super::web_assets::{
+	WebAssetEntry, WebAssetError, WebAssetReader, etag_matches, format_asset_header,
+	format_not_modified_header, is_immutable_asset_path,
+};
 use super::{
 	HEADER_BAD_REQUEST, HEADER_NOT_FOUND, HEADER_PAYLOAD_TOO_LARGE, HEADER_REQUEST_TIMEOUT,
 	ParsedRequest, RequestError, ResponseError, StreamResponseError, parse_request, read_request,
 	send_response, send_response_stream,
 };
+#[cfg(feature = "net-https-server")]
+use super::{send_response_io_configured, send_response_stream_io_configured};
 use core::future::Future;
 use embassy_net::{Stack, tcp::TcpSocket};
 use embassy_time::{Duration, Timer};
@@ -43,20 +48,63 @@ pub struct Response<'a> {
 	pub body: &'a [u8],
 }
 
+enum ResponseTransport<'a, 'sock> {
+	Plain(&'a mut TcpSocket<'sock>),
+	#[cfg(feature = "net-https-server")]
+	Tls {
+		session: &'a mut mbedtls_rs::Session<'static, TcpSocket<'sock>>,
+		io_timeout: Duration,
+		keep_alive: bool,
+		keep_alive_ok: &'a mut bool,
+	},
+}
+
 /// One-shot response writer supplied to [`StreamingHandler::handle`].
 pub struct ResponseSender<'a, 'sock> {
-	socket: &'a mut TcpSocket<'sock>,
+	transport: ResponseTransport<'a, 'sock>,
 }
 
 impl<'a, 'sock> ResponseSender<'a, 'sock> {
+	#[cfg(feature = "net-https-server")]
+	pub(crate) fn from_tls(
+		session: &'a mut mbedtls_rs::Session<'static, TcpSocket<'sock>>,
+		io_timeout: Duration,
+		keep_alive: bool,
+		keep_alive_ok: &'a mut bool,
+	) -> Self {
+		Self {
+			transport: ResponseTransport::Tls {
+				session,
+				io_timeout,
+				keep_alive,
+				keep_alive_ok,
+			},
+		}
+	}
+
 	/// Writes a complete bounded response from memory.
 	pub async fn send(self, header: &[u8], body: &[u8]) -> Result<(), ResponseError> {
-		send_response(self.socket, header, body).await
+		match self.transport {
+			ResponseTransport::Plain(socket) => send_response(socket, header, body).await,
+			#[cfg(feature = "net-https-server")]
+			ResponseTransport::Tls {
+				session,
+				io_timeout,
+				keep_alive,
+				keep_alive_ok,
+			} => {
+				let honored =
+					send_response_io_configured(session, header, body, io_timeout, keep_alive)
+						.await?;
+				*keep_alive_ok = honored;
+				Ok(())
+			}
+		}
 	}
 
 	/// Writes a [`Response`] produced by a buffered handler helper.
 	pub async fn send_response(self, response: Response<'_>) -> Result<(), ResponseError> {
-		send_response(self.socket, response.header, response.body).await
+		self.send(response.header, response.body).await
 	}
 
 	/// Streams a response body sequentially using `chunk_buffer` so large
@@ -71,11 +119,35 @@ impl<'a, 'sock> ResponseSender<'a, 'sock> {
 	where
 		F: FnMut(usize, &mut [u8]) -> Result<(), E>,
 	{
-		send_response_stream(self.socket, header, body_len, chunk_buffer, read_chunk).await
+		match self.transport {
+			ResponseTransport::Plain(socket) => {
+				send_response_stream(socket, header, body_len, chunk_buffer, read_chunk).await
+			}
+			#[cfg(feature = "net-https-server")]
+			ResponseTransport::Tls {
+				session,
+				io_timeout,
+				keep_alive,
+				keep_alive_ok,
+			} => {
+				let honored = send_response_stream_io_configured(
+					session,
+					header,
+					body_len,
+					chunk_buffer,
+					io_timeout,
+					keep_alive,
+					read_chunk,
+				)
+				.await?;
+				*keep_alive_ok = honored;
+				Ok(())
+			}
+		}
 	}
 
 	/// Streams one validated `AWBP` web asset entry directly from `reader`.
-	#[cfg(feature = "net-http-assets")]
+	#[cfg(any(feature = "net-http-assets-brotli", feature = "net-http-assets-gzip"))]
 	pub async fn send_web_asset_entry<R: WebAssetReader>(
 		self,
 		reader: &mut R,
@@ -84,6 +156,47 @@ impl<'a, 'sock> ResponseSender<'a, 'sock> {
 	) -> Result<(), StreamResponseError<WebAssetError>> {
 		self.send_stream(
 			entry.http_header(),
+			entry.data_len as usize,
+			chunk_buffer,
+			|offset, destination| {
+				reader.read_into(entry.data_offset.wrapping_add(offset as u32), destination)
+			},
+		)
+		.await
+	}
+
+	/// Serves one validated `AWBP` web asset entry with strong `ETag` caching
+	/// based on its CRC32, replying `304 Not Modified` when `If-None-Match`
+	/// matches, and adding `Cache-Control: immutable` for content-hashed static
+	/// assets.
+	#[cfg(any(feature = "net-http-assets-brotli", feature = "net-http-assets-gzip"))]
+	pub async fn send_web_asset_entry_cached<R: WebAssetReader>(
+		self,
+		request: &ParsedRequest<'_>,
+		reader: &mut R,
+		entry: WebAssetEntry,
+		chunk_buffer: &mut [u8],
+	) -> Result<(), StreamResponseError<WebAssetError>> {
+		if etag_matches(request.headers, entry.crc32) {
+			let mut header = heapless::String::<256>::new();
+			if format_not_modified_header(&mut header, entry.crc32) {
+				return self
+					.send(header.as_bytes(), b"")
+					.await
+					.map_err(StreamResponseError::Transport);
+			}
+		}
+		let immutable = is_immutable_asset_path(request.path);
+		let mut header = heapless::String::<384>::new();
+		let has_etag =
+			format_asset_header(&mut header, entry.http_header(), entry.crc32, immutable);
+		let status_header = if has_etag {
+			header.as_bytes()
+		} else {
+			entry.http_header()
+		};
+		self.send_stream(
+			status_header,
 			entry.data_len as usize,
 			chunk_buffer,
 			|offset, destination| {
@@ -177,7 +290,7 @@ pub async fn serve_streaming<
 			Ok(length) => match parse_request(&request_buffer[..length]) {
 				Ok(request) => {
 					let sender = ResponseSender {
-						socket: &mut socket,
+						transport: ResponseTransport::Plain(&mut socket),
 					};
 					handler.handle(request, &mut response_buffer, sender).await;
 				}

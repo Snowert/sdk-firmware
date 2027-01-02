@@ -40,7 +40,13 @@ pub mod media;
 #[cfg(feature = "wifi-ap")]
 pub mod wifi;
 
-#[cfg(any(feature = "net-http", feature = "net-dhcp", feature = "net-ntp"))]
+#[cfg(any(
+	feature = "net-http",
+	feature = "net-dhcp",
+	feature = "net-ntp",
+	feature = "net-mdns",
+	feature = "net-tls-cert"
+))]
 pub mod net;
 
 #[cfg(feature = "storage-partitions")]
@@ -64,8 +70,7 @@ pub mod rtc;
 #[cfg(any(feature = "board-pins", feature = "pins-build"))]
 pub mod pins;
 
-#[cfg(feature = "net-http-openapi")]
-pub use net::http::openapi::{OpenApiSchema, openapi};
-
 #[cfg(all(feature = "net-http-openapi", feature = "net-http-server"))]
 pub use net::http::openapi::openapi_router;
+#[cfg(feature = "net-http-openapi")]
+pub use net::http::openapi::{OpenApiSchema, openapi};

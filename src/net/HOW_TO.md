@@ -107,9 +107,16 @@ next connection; use separate bounded services if the product needs concurrent c
 
 ## Streaming responses & read-only web assets (AWBP)
 
-Enable `net-http-assets` alongside `storage-partitions` to serve a gzipped web UI from a
-`readonly` flash data partition (default label `web`, packed as `AWBP` v1) without embedding
-assets in `.rodata` via `include_bytes!` or holding the UI in SRAM.
+Enable `net-http-assets` (Brotli by default via `net-http-assets-brotli`) alongside
+`storage-partitions` to serve a compressed web UI from a `readonly` flash data partition (default
+label `web`, packed as `AWBP` v1) without embedding assets in `.rodata` via `include_bytes!` or
+holding the UI in SRAM. Enable `net-http-assets-gzip` instead (with `default-features = false`)
+when targeting gzip-compressed packs, or enable both features to accept either encoding.
+
+Content-hashed static assets (e.g. Angular `main-XXXXXXXX.js`, `styles-XXXXXXXX.css`) served via
+`ResponseSender::send_web_asset_entry_cached` automatically receive
+`Cache-Control: public, max-age=31536000, immutable` and strong CRC32 `ETag` / `304 Not Modified`
+revalidation.
 
 ```toml
 sdk-firmware = { path = "...", features = ["net-http-assets", "storage-partitions"] }
@@ -153,9 +160,10 @@ impl StreamingHandler for Routes {
 }
 ```
 
-Declare `[package.metadata.sdk]` and `[package.metadata.sdk.web]` in the firmware `Cargo.toml` to
-build, gzip, validate the `readonly` flag, and package the firmware + web pack into one `.fwpack`
-(`AFWB` v1) archive with `cargo sdk-flash pack` / `cargo sdk-flash deploy`.
+Declare `[package.metadata.sdk]` and `[package.metadata.sdk.web]` (with
+`compression = "brotli" | "gzip" | "none"`, defaulting to `"brotli"`) in the firmware `Cargo.toml`
+to build, compress, validate the `readonly` flag, and package the firmware + web pack into one
+`.fwpack` (`AFWB` v1) archive with `cargo sdk-flash pack` / `cargo sdk-flash deploy`.
 
 ## DHCP (access-point networks)
 
@@ -484,3 +492,113 @@ sdk-firmware = { path = "...", features = ["net-http-client-tls"] }
 - Header values passed via `extra_headers` (such as `Authorization`) are never logged.
 - Pair with `ota-http` (see [`src/ota/HOW_TO.md`](../ota/HOW_TO.md)) for end-to-end signed HTTPS
   firmware updates.
+
+## mDNS responder (`net-mdns`)
+
+Enable `net-mdns` for an allocation-free RFC 6762 IPv4 mDNS responder (`224.0.0.251:5353`) that
+advertises `<hostname>` on any `embassy-net` stack and supports live hostname changes
+without rebooting:
+
+```rust
+use sdk_firmware::net::mdns::{DEFAULT_TTL_SECONDS, MdnsHostname, run_mdns};
+use static_cell::StaticCell;
+
+static HOSTNAME: StaticCell<MdnsHostname> = StaticCell::new();
+let hostname = HOSTNAME.init(MdnsHostname::new("aube")?);
+
+// Inside an Embassy task:
+run_mdns(station_stack, hostname, DEFAULT_TTL_SECONDS).await;
+
+// Later, when the user renames the device:
+let _ = hostname.set("chambre"); // Triggers an unsolicited mDNS announcement automatically
+```
+
+- `MdnsHostname::set` strips optional trailing `.`, lowercases ASCII letters, and
+  validates single-label names (1–32 ASCII letters, digits, or interior hyphens).
+- Share `MdnsHostname::write_to` with `sdk_firmware::wifi::access_point::run_dns_dynamic` so the
+  same live hostname immediately drives both AP unicast DNS and station mDNS.
+- `net-mdns` enables `embassy-net/multicast` automatically and has no `esp-*` dependency.
+
+## TLS certificate lifecycle (`net-tls-cert`)
+
+Enable `net-tls-cert` for pure-Rust, zero-allocation ECDSA P-256 X.509 v3 certificate management:
+self-signed generation, hot hostname re-signing, custom PEM/DER upload with cryptographic key-cert
+matching, gated rotation (refused while a custom certificate is active), reset back to self-signed,
+and CRC32-protected binary encoding (`ATLS` v1).
+
+```rust
+use sdk_firmware::net::tls_cert::{TlsCertError, TlsCertRecord};
+
+let mut cert = TlsCertRecord::generate_self_signed(
+    key_entropy,
+    serial_entropy,
+    "aube",
+    &[[192, 168, 4, 1]],
+    boot_utc,
+)?;
+
+// Hot hostname change (no-op when custom cert is active):
+let _updated = cert.resign_for_hostname(serial_entropy, "chambre", &[[192, 168, 4, 1]], utc_now)?;
+
+// RTC/NTP/browser clock sync (anchors provisional window or renews < 30 days):
+let _renewed = cert.sync_clock(serial_entropy, "chambre", &[[192, 168, 4, 1]], utc_now)?;
+
+// Upload custom PEM/DER (verified against ECDSA P-256 key):
+let mut custom = TlsCertRecord::install_custom(cert_pem, key_pem)?;
+assert_eq!(
+    custom.rotate(new_key, serial_entropy, "chambre", &[], Some(utc_now)),
+    Err(TlsCertError::CustomCertificateActive)
+);
+```
+
+- **Two-phase validity policy (≤ 398 days)**: before UTC sync, self-signed certificates use a
+  395-day provisional window; once RTC/NTP/browser time arrives, `sync_clock` re-signs to
+  `[now - 24h, now + 365d]` (366 days total).
+- Custom certificates are never auto-re-signed or rotated; call `reset_to_self_signed` to remove
+  the custom certificate and re-enable rotation.
+- Feature flag: `net-tls-cert` (pure host, no `esp-*` or `alloc` dependency).
+
+## HTTPS server (`net-https-server`)
+
+Enable `net-https-server` for a fixed-memory, sequential HTTPS/1.1 server (TLS 1.3 / 1.2) built on
+`mbedtls-rs` and `net-tls-cert`. Pair with `mbedtls-rs-sys-esp` in the consuming firmware binary to
+enable hardware SHA/AES/RSA acceleration on Espressif chips.
+
+```rust,ignore
+use sdk_firmware::net::http::{
+    https::{
+        HttpsScratch, HttpsServerConfig, SessionGate, Tls, TlsCertProvider,
+        serve_http_to_https_redirect, serve_https_streaming,
+    },
+    server::ServerConfig,
+};
+
+// Initialize once after RTOS startup (and after activating `mbedtls_rs_sys_esp::EspAccel` hooks):
+let tls = Tls::new(rng)?;
+let tls_ref = tls.reference();
+
+// Serve HTTPS on :443 with shared `HttpsScratch` buffers via `SessionGate`
+// and hot-reloaded credentials from `TlsCertProvider`:
+serve_https_streaming::<_, _, _, 4096, 2048, 1024, 1024>(
+    stack,
+    tls_ref,
+    HttpsServerConfig::default(),
+    &session_gate,
+    cert_provider,
+    handler,
+)
+.await;
+
+// Optionally redirect plaintext HTTP :80 -> HTTPS :443:
+serve_http_to_https_redirect::<_, 512, 512, 512>(stack, ServerConfig::default(), 443, |out| {
+    let _ = out.push_str("aube");
+})
+.await;
+```
+
+- While idle on `accept`, zero MbedTLS heap is allocated.
+- Implement `SessionGate<REQUEST_BYTES, RESPONSE_BYTES>` (for example over a `Mutex<_, HttpsScratch<_, _>>`)
+  to share one scratch buffer set and serialize active TLS sessions across AP and station listeners
+  so only one MbedTLS session occupies heap at a time.
+- Feature flag: `net-https-server` (pulls `net-http-server`, `net-tls-cert`, `mbedtls-rs`; no
+  `esp-*` or logging-backend dependency inside the SDK).

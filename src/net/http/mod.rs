@@ -7,7 +7,11 @@ pub use http::*;
 /// Fixed-memory, single-connection HTTP server.
 pub mod server;
 
-#[cfg(feature = "net-http-assets")]
+#[cfg(feature = "net-https-server")]
+/// Fixed-memory, sequential HTTPS server (TLS 1.3 / 1.2) over `mbedtls-rs`.
+pub mod https;
+
+#[cfg(any(feature = "net-http-assets-brotli", feature = "net-http-assets-gzip"))]
 /// Read-only `AWBP` web asset pack reader and route lookup.
 pub mod web_assets;
 

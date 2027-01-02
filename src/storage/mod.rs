@@ -30,9 +30,9 @@ pub use records::{
 #[cfg(all(feature = "storage-records", feature = "system-reset-button"))]
 pub use records::{KvStoreResetAction, RecordTableResetAction, SnapshotStoreResetAction};
 
-#[cfg(feature = "net-http-assets")]
+#[cfg(any(feature = "net-http-assets-brotli", feature = "net-http-assets-gzip"))]
 /// Read-only flash reader adapter for `AWBP` web asset packs.
 pub mod web_assets;
 
-#[cfg(feature = "net-http-assets")]
+#[cfg(any(feature = "net-http-assets-brotli", feature = "net-http-assets-gzip"))]
 pub use web_assets::FlashWebAssetReader;

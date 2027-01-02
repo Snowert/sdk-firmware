@@ -43,7 +43,7 @@ fn http_helpers_match_routes_and_decode_form_values() {
 
 #[test]
 fn parsed_request_separates_path_and_query_and_requires_exact_routes() {
-	let request = b"GET /alarm/status?full=1 HTTP/1.1\r\nHost: clock.local\r\n\r\n";
+	let request = b"GET /alarm/status?full=1 HTTP/1.1\r\nHost: clock\r\n\r\n";
 	let parsed = super::parse_request(request).unwrap();
 	assert_eq!(parsed.method, "GET");
 	assert_eq!(parsed.path, "/alarm/status");
@@ -77,7 +77,7 @@ fn parser_rejects_duplicate_lengths_and_transfer_encoding() {
 #[test]
 fn parser_rejects_incomplete_body_and_malformed_target() {
 	let incomplete = b"POST /config HTTP/1.1\r\nContent-Length: 4\r\n\r\nx=1";
-	let malformed = b"GET http://clock.local/ HTTP/1.1\r\n\r\n";
+	let malformed = b"GET http://clock/ HTTP/1.1\r\n\r\n";
 	assert_eq!(
 		super::parse_request(incomplete),
 		Err(super::ParseRequestError::Incomplete)
@@ -124,18 +124,21 @@ fn parsed_form_helper_decodes_utf8_and_clears_stale_output_on_failure() {
 
 #[cfg(feature = "net-http-client")]
 mod client_tests {
-	use core::convert::Infallible;
-	use core::future::Future;
-	use core::pin::Pin;
-	use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+	use crate::net::http::{
+		client::{
+			HttpClientError, parse_response_head, read_response_headers, stream_response_body,
+			stream_response_body_buffered, write_get_request, write_get_request_with_policy,
+		},
+		url::{UrlError, UrlScheme, parse_url, resolve_redirect_url},
+	};
+	use core::{
+		convert::Infallible,
+		future::Future,
+		pin::Pin,
+		task::{Context, Poll, RawWaker, RawWakerVTable, Waker},
+	};
 	use embassy_time::Duration;
 	use embedded_io_async::{ErrorType, Read as AsyncRead, Write as AsyncWrite};
-
-	use crate::net::http::client::{
-		HttpClientError, parse_response_head, read_response_headers, stream_response_body,
-		stream_response_body_buffered, write_get_request, write_get_request_with_policy,
-	};
-	use crate::net::http::url::{UrlError, UrlScheme, parse_url, resolve_redirect_url};
 
 	struct MemStream {
 		rx: std::vec::Vec<u8>,
@@ -185,7 +188,8 @@ mod client_tests {
 		}
 		static VTABLE: RawWakerVTable = RawWakerVTable::new(clone_waker, noop, noop, noop);
 		let raw = RawWaker::new(core::ptr::null(), &VTABLE);
-		// SAFETY: no-op waker has no backing state and never dereferences the null pointer.
+		// SAFETY: no-op waker has no backing state and never dereferences the
+		// null pointer.
 		let waker = unsafe { Waker::from_raw(raw) };
 		let mut cx = Context::from_waker(&waker);
 		let mut pinned = core::pin::pin!(fut);
@@ -279,9 +283,12 @@ mod client_tests {
 		let raw = b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nLocation: /ignored\r\n\r\nhello world";
 		let mut stream = MemStream::new(raw);
 		let mut hdr_buf = [0u8; 128];
-		let (head, start, filled) =
-			block_on(read_response_headers(&mut stream, &mut hdr_buf, Duration::from_secs(5)))
-				.unwrap();
+		let (head, start, filled) = block_on(read_response_headers(
+			&mut stream,
+			&mut hdr_buf,
+			Duration::from_secs(5),
+		))
+		.unwrap();
 		assert_eq!(head.meta.status, 200);
 		assert_eq!(head.meta.content_length, Some(11));
 		assert!(!head.meta.chunked);
@@ -310,9 +317,12 @@ mod client_tests {
 		let raw = b"HTTP/1.1 200 OK\r\ntransfer-encoding: Chunked\r\n\r\n5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\nX-Trailer: 1\r\n\r\n";
 		let mut stream = MemStream::new(raw);
 		let mut hdr_buf = [0u8; 128];
-		let (head, start, filled) =
-			block_on(read_response_headers(&mut stream, &mut hdr_buf, Duration::from_secs(5)))
-				.unwrap();
+		let (head, start, filled) = block_on(read_response_headers(
+			&mut stream,
+			&mut hdr_buf,
+			Duration::from_secs(5),
+		))
+		.unwrap();
 		assert!(head.meta.chunked);
 
 		let mut out = std::vec::Vec::new();
@@ -345,7 +355,11 @@ mod client_tests {
 		let mut stream = MemStream::new(raw);
 		let mut tiny = [0u8; 16];
 		assert_eq!(
-			block_on(read_response_headers(&mut stream, &mut tiny, Duration::from_secs(5))),
+			block_on(read_response_headers(
+				&mut stream,
+				&mut tiny,
+				Duration::from_secs(5)
+			)),
 			Err(HttpClientError::ResponseHeadersTooLarge)
 		);
 	}
@@ -364,9 +378,12 @@ mod client_tests {
 
 		let mut stream = MemStream::new(&raw);
 		let mut io_buf = [0u8; 2048];
-		let (head, body_start, filled) =
-			block_on(read_response_headers(&mut stream, &mut io_buf, Duration::from_secs(5)))
-				.unwrap();
+		let (head, body_start, filled) = block_on(read_response_headers(
+			&mut stream,
+			&mut io_buf,
+			Duration::from_secs(5),
+		))
+		.unwrap();
 		assert!(head.meta.chunked);
 		assert!(filled - body_start > 600);
 
@@ -374,10 +391,8 @@ mod client_tests {
 		let total = block_on(stream_response_body_buffered(
 			&mut stream,
 			&mut io_buf,
-			body_start,
-			filled,
-			head.meta.content_length,
-			head.meta.chunked,
+			body_start..filled,
+			head.meta,
 			Duration::from_secs(5),
 			|c| {
 				out.extend_from_slice(c);
@@ -402,9 +417,12 @@ mod client_tests {
 
 		let mut stream = MemStream::new(&raw);
 		let mut io_buf = [0u8; 2048];
-		let (head, body_start, filled) =
-			block_on(read_response_headers(&mut stream, &mut io_buf, Duration::from_secs(5)))
-				.unwrap();
+		let (head, body_start, filled) = block_on(read_response_headers(
+			&mut stream,
+			&mut io_buf,
+			Duration::from_secs(5),
+		))
+		.unwrap();
 		assert_eq!(head.meta.content_length, Some(700));
 		assert!(filled - body_start > 600);
 
@@ -412,10 +430,8 @@ mod client_tests {
 		let total = block_on(stream_response_body_buffered(
 			&mut stream,
 			&mut io_buf,
-			body_start,
-			filled,
-			head.meta.content_length,
-			head.meta.chunked,
+			body_start..filled,
+			head.meta,
 			Duration::from_secs(5),
 			|c| {
 				out.extend_from_slice(c);
@@ -452,5 +468,158 @@ mod client_tests {
 		assert!(!req.contains("secret"));
 		assert!(req.contains("User-Agent: sdk-firmware/0.1\r\n"));
 		assert!(req.contains("Accept: application/octet-stream\r\n"));
+	}
+}
+
+#[cfg(feature = "net-http-server")]
+mod redirect_tests {
+	use crate::net::http::{
+		HEADER_OK_JSON, ParseRequestError, extract_redirect_host, format_https_redirect_header,
+		format_response_header, parse_redirect_head, parse_request, request_wants_keep_alive,
+	};
+	use heapless::String;
+
+	#[test]
+	fn redirect_head_parses_browser_headers_and_ignores_large_post_body() {
+		let browser_req = concat!(
+			"GET /settings?tab=wifi HTTP/1.1\r\n",
+			"Host: 192.168.1.152\r\n",
+			"Connection: keep-alive\r\n",
+			"sec-ch-ua: \"Chromium\";v=\"130\", \"Google Chrome\";v=\"130\", \"Not?A_Brand\";v=\"99\"\r\n",
+			"sec-ch-ua-mobile: ?0\r\n",
+			"sec-ch-ua-platform: \"Windows\"\r\n",
+			"Upgrade-Insecure-Requests: 1\r\n",
+			"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36\r\n",
+			"Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8\r\n",
+			"Accept-Encoding: gzip, deflate, br, zstd\r\n",
+			"Accept-Language: fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7\r\n",
+			"Cache-Control: max-age=0\r\n",
+			"Sec-Fetch-Site: none\r\n",
+			"Sec-Fetch-Mode: navigate\r\n",
+			"Sec-Fetch-User: ?1\r\n",
+			"Sec-Fetch-Dest: document\r\n",
+			"Cookie: theme=dark; session=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\r\n",
+			"\r\n",
+		);
+		assert!(browser_req.len() > 700);
+		assert_eq!(
+			parse_redirect_head(browser_req.as_bytes()),
+			Ok(("/settings?tab=wifi", Some("192.168.1.152")))
+		);
+
+		let large_post = concat!(
+			"POST /api/tls/upload HTTP/1.1\r\n",
+			"Host: aube:80\r\n",
+			"Content-Type: application/json\r\n",
+			"Content-Length: 65536\r\n",
+			"\r\n",
+		);
+		assert_eq!(
+			parse_redirect_head(large_post.as_bytes()),
+			Ok(("/api/tls/upload", Some("aube")))
+		);
+
+		assert_eq!(
+			parse_redirect_head(b"GET / HTTP/1.1\r\nHost: aube\r\n"),
+			Err(ParseRequestError::Incomplete)
+		);
+		assert_eq!(
+			parse_redirect_head(b"GET http://aube/ HTTP/1.1\r\nHost: aube\r\n\r\n"),
+			Err(ParseRequestError::Invalid)
+		);
+		assert_eq!(
+			parse_redirect_head(b"GET / HTTP/1.1\r\nBad Header\r\n\r\n"),
+			Err(ParseRequestError::Invalid)
+		);
+		assert_eq!(
+			parse_redirect_head(b"GET / HTTP/1.1\r\nBad Name: value\r\n\r\n"),
+			Err(ParseRequestError::Invalid)
+		);
+	}
+
+	#[test]
+	fn redirect_host_strips_port_and_rejects_unsafe_values() {
+		assert_eq!(extract_redirect_host("Host: aube\r\n"), Some("aube"));
+		assert_eq!(extract_redirect_host("host: aube:80\r\n"), Some("aube"));
+		assert_eq!(
+			extract_redirect_host("Host: 192.168.4.1:8080\r\n"),
+			Some("192.168.4.1")
+		);
+		assert_eq!(extract_redirect_host("Host: [::1]:80\r\n"), Some("[::1]"));
+		assert_eq!(extract_redirect_host("Host: bad host\r\n"), None);
+		assert_eq!(extract_redirect_host("Host: aube\r\nHost: other\r\n"), None);
+		assert_eq!(extract_redirect_host("User-Agent: test\r\n"), None);
+	}
+
+	#[test]
+	fn redirect_header_formats_default_and_custom_https_ports() {
+		let mut header = String::<384>::new();
+		assert!(format_https_redirect_header(
+			&mut header,
+			"aube",
+			443,
+			"/api/status?x=1"
+		));
+		assert_eq!(
+			header.as_str(),
+			"HTTP/1.1 308 Permanent Redirect\r\nLocation: https://aube/api/status?x=1\r\nConnection: close\r\nContent-Length: "
+		);
+
+		assert!(format_https_redirect_header(
+			&mut header,
+			"192.168.4.1",
+			8443,
+			"/"
+		));
+		assert!(header.contains("Location: https://192.168.4.1:8443/\r\n"));
+		assert!(!format_https_redirect_header(
+			&mut header,
+			"aube",
+			443,
+			"/bad path"
+		));
+		assert!(!format_https_redirect_header(
+			&mut header,
+			"aube\r\nX:1",
+			443,
+			"/"
+		));
+	}
+
+	#[test]
+	fn keep_alive_detection_and_header_upgrade() {
+		let req_11 = parse_request(b"GET /api/status HTTP/1.1\r\nHost: aube\r\n\r\n").unwrap();
+		assert!(request_wants_keep_alive(&req_11));
+
+		let req_11_close =
+			parse_request(b"GET /api/status HTTP/1.1\r\nHost: aube\r\nConnection: close\r\n\r\n")
+				.unwrap();
+		assert!(!request_wants_keep_alive(&req_11_close));
+
+		let req_10 = parse_request(b"GET /api/status HTTP/1.0\r\nHost: aube\r\n\r\n").unwrap();
+		assert!(!request_wants_keep_alive(&req_10));
+
+		let req_10_ka = parse_request(
+			b"GET /api/status HTTP/1.0\r\nHost: aube\r\nConnection: keep-alive\r\n\r\n",
+		)
+		.unwrap();
+		assert!(request_wants_keep_alive(&req_10_ka));
+
+		let mut out = [0u8; 256];
+		let len = format_response_header(&mut out, HEADER_OK_JSON, 42, true).unwrap();
+		let text = core::str::from_utf8(&out[..len]).unwrap();
+		assert!(text.contains("Connection: keep-alive\r\n"));
+		assert!(text.ends_with("Content-Length: 42\r\n\r\n"));
+
+		let len_close = format_response_header(&mut out, HEADER_OK_JSON, 42, false).unwrap();
+		let text_close = core::str::from_utf8(&out[..len_close]).unwrap();
+		assert!(text_close.contains("Connection: close\r\n"));
+		assert!(text_close.ends_with("Content-Length: 42\r\n\r\n"));
+
+		let mut tiny = [0u8; 16];
+		assert_eq!(
+			format_response_header(&mut tiny, HEADER_OK_JSON, 42, true),
+			None
+		);
 	}
 }

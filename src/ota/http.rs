@@ -1,31 +1,37 @@
-//! End-to-end HTTPS OTA orchestrator with mandatory Ed25519 signature verification.
+//! End-to-end HTTPS OTA orchestrator with mandatory Ed25519 signature
+//! verification.
 //!
 //! Plaintext `http://` URLs and `https://` → `http://` redirects are rejected by
-//! default (`HttpClientConfig::allow_insecure_http = false`). Manifest downloads
-//! require an Ed25519 signature over the raw 32-byte SHA-256 digest of the `.bin`.
+//! default (`HttpClientConfig::allow_insecure_http = false`). Manifest
+//! downloads require an Ed25519 signature over the raw 32-byte SHA-256 digest
+//! of the `.bin`.
 
+use super::{
+	error::OtaHttpError,
+	manifest::{OtaManifest, parse_manifest_json, validate_manifest_for_device},
+	session::{OtaSession, OtaVerification},
+	storage::{
+		EspOtaFlashRegion, OTA_SECTOR_SIZE, OtaSlot, activate_verified_slot, open_ota_updater,
+	},
+};
+use crate::net::http::{
+	client::{
+		HttpClientBuffers, HttpClientConfig, HttpClientError, HttpGetRequest, https_get_stream,
+	},
+	tls::{CryptoProvider, TlsBuffers},
+	url::{UrlScheme, parse_url},
+};
 use core::cell::Cell;
-
 use embassy_net::Stack;
 use esp_bootloader_esp_idf::partitions::{FlashStorage, PARTITION_TABLE_MAX_LEN};
-
-use crate::net::http::client::{HttpClientConfig, HttpClientError, https_get_stream};
-use crate::net::http::tls::{CryptoProvider, TlsBuffers};
-use crate::net::http::url::{UrlScheme, parse_url};
-
-use super::error::OtaHttpError;
-use super::manifest::{OtaManifest, parse_manifest_json, validate_manifest_for_device};
-use super::session::{OtaSession, OtaVerification};
-use super::storage::{
-	EspOtaFlashRegion, OTA_SECTOR_SIZE, OtaSlot, activate_verified_slot, open_ota_updater,
-};
 
 /// Progress events emitted during an HTTPS OTA update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OtaProgress {
 	/// Fetching the release `manifest.json`.
 	FetchingManifest,
-	/// Manifest parsed and validated against chip, version, signature presence, and slot size.
+	/// Manifest parsed and validated against chip, version, signature presence,
+	/// and slot size.
 	ManifestVerified {
 		/// Declared firmware binary size in bytes.
 		size: u32,
@@ -36,14 +42,17 @@ pub enum OtaProgress {
 	Downloading {
 		/// Logical bytes written to the session so far.
 		bytes_written: usize,
-		/// Total expected size in bytes, if known from manifest or `Content-Length`.
+		/// Total expected size in bytes, if known from manifest or
+		/// `Content-Length`.
 		total_bytes: Option<usize>,
 	},
-	/// Re-reading flash to verify SHA-256, ESP-IDF image layout, and Ed25519 signature.
+	/// Re-reading flash to verify SHA-256, ESP-IDF image layout, and Ed25519
+	/// signature.
 	Verifying,
 	/// Updating `otadata` to select the verified slot for the next boot.
 	Activating,
-	/// Update completed and activated; the caller may now perform a software reset.
+	/// Update completed and activated; the caller may now perform a software
+	/// reset.
 	ReadyToReboot {
 		/// Newly activated OTA slot.
 		next_slot: OtaSlot,
@@ -52,14 +61,18 @@ pub enum OtaProgress {
 	},
 }
 
-/// Configuration for [`update_from_binary_url`], [`fetch_manifest`], and [`update_from_manifest_url`].
+/// Configuration for [`update_from_binary_url`], [`fetch_manifest`], and
+/// [`update_from_manifest_url`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OtaHttpConfig {
-	/// Underlying HTTP/HTTPS client policy (`allow_insecure_http` defaults to `false`).
+	/// Underlying HTTP/HTTPS client policy (`allow_insecure_http` defaults to
+	/// `false`).
 	pub http: HttpClientConfig,
-	/// Permits installing a version equal to or older than `current_version`. Defaults to `false`.
+	/// Permits installing a version equal to or older than `current_version`.
+	/// Defaults to `false`.
 	pub allow_downgrade: bool,
-	/// Validates ESP-IDF segment structure and any appended internal hash. Defaults to `true`.
+	/// Validates ESP-IDF segment structure and any appended internal hash.
+	/// Defaults to `true`.
 	pub verify_esp_image_structure: bool,
 }
 
@@ -73,25 +86,30 @@ impl Default for OtaHttpConfig {
 	}
 }
 
-/// Caller-owned scratch buffers used throughout an HTTPS OTA update (zero heap allocation).
+/// Caller-owned scratch buffers used throughout an HTTPS OTA update (zero heap
+/// allocation).
 pub struct OtaHttpBuffers<'a> {
 	/// TCP socket receive buffer (e.g. 4096 bytes).
 	pub tcp_rx: &'a mut [u8],
 	/// TCP socket transmit buffer (e.g. 1024–2048 bytes).
 	pub tcp_tx: &'a mut [u8],
-	/// TLS read-record buffer (recommended: `RECOMMENDED_TLS_READ_BUF_LEN` = 16640 bytes).
+	/// TLS read-record buffer (recommended: `RECOMMENDED_TLS_READ_BUF_LEN` =
+	/// 16640 bytes).
 	pub tls_read: &'a mut [u8],
-	/// TLS write-record buffer (recommended: `RECOMMENDED_TLS_WRITE_BUF_LEN` = 4096 bytes).
+	/// TLS write-record buffer (recommended: `RECOMMENDED_TLS_WRITE_BUF_LEN` =
+	/// 4096 bytes).
 	pub tls_write: &'a mut [u8],
 	/// HTTP header and streaming chunk buffer (e.g. 2048–4096 bytes).
 	pub io_buf: &'a mut [u8],
-	/// 4 KiB flash staging sector buffer (also reused during SHA-256 read-back verification).
+	/// 4 KiB flash staging sector buffer (also reused during SHA-256 read-back
+	/// verification).
 	pub sector_buf: &'a mut [u8; OTA_SECTOR_SIZE],
 	/// Temporary buffer used to parse the ESP-IDF partition table (3072 bytes).
 	pub partition_table_buf: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
 }
 
-/// Direct binary download target with mandatory SHA-256 and Ed25519 verification metadata.
+/// Direct binary download target with mandatory SHA-256 and Ed25519
+/// verification metadata.
 pub struct OtaBinaryTarget<'a> {
 	/// Firmware `.bin` URL (`https://` required unless `config.http.allow_insecure_http` is `true`).
 	pub url: &'a str,
@@ -124,11 +142,12 @@ fn check_url_scheme_policy(url: &str, config: &OtaHttpConfig) -> Result<(), OtaH
 	Ok(())
 }
 
-/// Downloads, verifies (SHA-256 read-back + ESP-IDF structure + Ed25519), and activates
-/// a firmware `.bin` from `target.url`.
+/// Downloads, verifies (SHA-256 read-back + ESP-IDF structure + Ed25519), and
+/// activates a firmware `.bin` from `target.url`.
 ///
-/// Does not automatically reset the chip: once `Ok(outcome)` is returned, the caller
-/// may flush logs, update UI/LEDs, disconnect Wi-Fi, and trigger a software reset.
+/// Does not automatically reset the chip: once `Ok(outcome)` is returned, the
+/// caller may flush logs, update UI/LEDs, disconnect Wi-Fi, and trigger a
+/// software reset.
 #[allow(clippy::too_many_arguments)]
 pub async fn update_from_binary_url<P>(
 	stack: Stack<'_>,
@@ -165,16 +184,22 @@ where
 		write_record: buffers.tls_write,
 	};
 
+	let request = HttpGetRequest {
+		url: target.url,
+		config: &config.http,
+		extra_headers,
+	};
+	let mut http_bufs = HttpClientBuffers {
+		tcp_rx: buffers.tcp_rx,
+		tcp_tx: buffers.tcp_tx,
+		io_buf: buffers.io_buf,
+	};
 	let download_res = https_get_stream(
 		stack,
-		target.url,
-		buffers.tcp_rx,
-		buffers.tcp_tx,
+		&request,
+		&mut http_bufs,
 		&mut tls_bufs,
-		buffers.io_buf,
 		provider,
-		&config.http,
-		extra_headers,
 		|meta| {
 			if total_hint.get().is_none() {
 				total_hint.set(
@@ -228,7 +253,8 @@ where
 	})
 }
 
-/// Fetches and parses a bounded `manifest.json` over HTTPS without touching flash.
+/// Fetches and parses a bounded `manifest.json` over HTTPS without touching
+/// flash.
 #[allow(clippy::too_many_arguments)]
 pub async fn fetch_manifest<P>(
 	stack: Stack<'_>,
@@ -256,16 +282,22 @@ where
 		write_record: tls_write,
 	};
 
-	https_get_stream(
-		stack,
-		manifest_url,
+	let request = HttpGetRequest {
+		url: manifest_url,
+		config: &config.http,
+		extra_headers,
+	};
+	let mut http_bufs = HttpClientBuffers {
 		tcp_rx,
 		tcp_tx,
-		&mut tls_bufs,
 		io_buf,
+	};
+	https_get_stream(
+		stack,
+		&request,
+		&mut http_bufs,
+		&mut tls_bufs,
 		provider,
-		&config.http,
-		extra_headers,
 		|_meta| {},
 		|chunk| {
 			let Some(end) = written.checked_add(chunk.len()) else {
@@ -294,9 +326,9 @@ where
 	Ok(manifest)
 }
 
-/// Fetches a release `manifest.json`, validates compatibility and signature presence,
-/// downloads the referenced `.bin` over HTTPS, verifies SHA-256 + ESP-IDF structure +
-/// Ed25519 signature, and activates the inactive OTA slot.
+/// Fetches a release `manifest.json`, validates compatibility and signature
+/// presence, downloads the referenced `.bin` over HTTPS, verifies SHA-256 +
+/// ESP-IDF structure + Ed25519 signature, and activates the inactive OTA slot.
 #[allow(clippy::too_many_arguments)]
 pub async fn update_from_manifest_url<P>(
 	stack: Stack<'_>,

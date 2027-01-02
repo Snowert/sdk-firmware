@@ -1,23 +1,20 @@
 //! Bounded, allocation-free HTTP/1.1 streaming client over `embassy-net`.
 //!
-//! Hardware-agnostic: uses only `embassy-net`, `embassy-time`, `embedded-io-async`,
-//! and `heapless`. By default, plaintext `http://` URLs and `https://` → `http://`
+//! Hardware-agnostic: uses only `embassy-net`, `embassy-time`,
+//! `embedded-io-async`, and `heapless`. By default, plaintext `http://` URLs and `https://` → `http://`
 //! redirects are rejected.
-
-use core::fmt::Write as _;
-
-use embassy_net::Stack;
-use embassy_net::dns::DnsQueryType;
-use embassy_net::tcp::TcpSocket;
-use embassy_time::{Duration, with_timeout};
-use embedded_io_async::{Read as AsyncRead, Write as AsyncWrite};
-use heapless::String;
 
 #[cfg(feature = "net-http-client-tls")]
 use super::tls::{CryptoProvider, TlsBuffers, open_tls_connection};
 use super::url::{ParsedUrl, UrlError, UrlScheme, parse_url, resolve_redirect_url};
+use core::fmt::Write as _;
+use embassy_net::{Stack, dns::DnsQueryType, tcp::TcpSocket};
+use embassy_time::{Duration, with_timeout};
+use embedded_io_async::{Read as AsyncRead, Write as AsyncWrite};
+use heapless::String;
 
-/// Maximum URL length accepted across initial targets and redirect `Location` headers.
+/// Maximum URL length accepted across initial targets and redirect `Location`
+/// headers.
 pub const MAX_CLIENT_URL_LEN: usize = 256;
 
 /// Maximum `Location` header value length captured for redirects.
@@ -114,6 +111,27 @@ pub struct ResponseHead {
 	pub location: Option<String<MAX_REDIRECT_LOCATION_LEN>>,
 }
 
+/// Target URL, policy, and optional headers for an HTTP/HTTPS `GET` request.
+#[derive(Debug, Clone, Copy)]
+pub struct HttpGetRequest<'a> {
+	/// Initial HTTP/HTTPS URL (validated before DNS or socket creation).
+	pub url: &'a str,
+	/// Timeouts, redirect limit, and scheme/TLS policy.
+	pub config: &'a HttpClientConfig,
+	/// Additional request headers (e.g. `Authorization`; dropped cross-origin).
+	pub extra_headers: &'a [(&'a str, &'a str)],
+}
+
+/// Caller-owned TCP socket and response-header scratch buffers for the client.
+pub struct HttpClientBuffers<'a> {
+	/// TCP socket receive ring buffer.
+	pub tcp_rx: &'a mut [u8],
+	/// TCP socket transmit ring buffer.
+	pub tcp_tx: &'a mut [u8],
+	/// Scratch buffer used to parse response headers and stream body bytes.
+	pub io_buf: &'a mut [u8],
+}
+
 fn is_redirect_status(status: u16) -> bool {
 	matches!(status, 301 | 302 | 303 | 307 | 308)
 }
@@ -165,7 +183,8 @@ async fn write_all_timeout<W: AsyncWrite>(
 }
 
 /// Writes an HTTP/1.1 `GET` request, optionally omitting sensitive auth headers
-/// (`Authorization`, `Proxy-Authorization`, `Cookie`) on cross-origin redirects.
+/// (`Authorization`, `Proxy-Authorization`, `Cookie`) on cross-origin
+/// redirects.
 pub(crate) async fn write_get_request_with_policy<W: AsyncWrite>(
 	writer: &mut W,
 	url: &ParsedUrl<'_>,
@@ -209,9 +228,11 @@ pub(crate) async fn write_get_request_with_policy<W: AsyncWrite>(
 	Ok(())
 }
 
-/// Writes an HTTP/1.1 `GET` request with `Host`, `Connection: close`, and optional headers.
+/// Writes an HTTP/1.1 `GET` request with `Host`, `Connection: close`, and
+/// optional headers.
 ///
-/// Header values are never logged. Rejects any header name or value containing CR/LF.
+/// Header values are never logged. Rejects any header name or value containing
+/// CR/LF.
 pub async fn write_get_request<W: AsyncWrite>(
 	writer: &mut W,
 	url: &ParsedUrl<'_>,
@@ -280,8 +301,9 @@ pub fn parse_response_head(header_bytes: &[u8]) -> Result<ResponseHead, HttpClie
 	})
 }
 
-/// Reads response headers into `header_buf` and returns the parsed head plus the byte
-/// range within `header_buf` containing any body bytes already read with the headers.
+/// Reads response headers into `header_buf` and returns the parsed head plus
+/// the byte range within `header_buf` containing any body bytes already read
+/// with the headers.
 pub async fn read_response_headers<R: AsyncRead>(
 	reader: &mut R,
 	header_buf: &mut [u8],
@@ -575,16 +597,13 @@ where
 	}
 }
 
-/// Streams an HTTP response body reusing `io_buf`, where `io_buf[prefilled_start..prefilled_end]`
+/// Streams an HTTP response body reusing `io_buf`, where `io_buf[prefilled]`
 /// already contains body bytes read alongside the response headers.
-#[allow(clippy::too_many_arguments)]
 pub(crate) async fn stream_response_body_buffered<R, F, E>(
 	reader: &mut R,
 	io_buf: &mut [u8],
-	prefilled_start: usize,
-	prefilled_end: usize,
-	content_length: Option<u64>,
-	chunked: bool,
+	prefilled: core::ops::Range<usize>,
+	meta: HttpResponseMeta,
 	io_timeout: Duration,
 	on_chunk: F,
 ) -> Result<u64, HttpClientError>
@@ -595,9 +614,9 @@ where
 	if io_buf.is_empty() {
 		return Err(HttpClientError::ReadFailed);
 	}
-	let prefilled_len = prefilled_end.saturating_sub(prefilled_start);
-	if prefilled_len > 0 && prefilled_start > 0 {
-		io_buf.copy_within(prefilled_start..prefilled_end, 0);
+	let prefilled_len = prefilled.end.saturating_sub(prefilled.start);
+	if prefilled_len > 0 && prefilled.start > 0 {
+		io_buf.copy_within(prefilled.start..prefilled.end, 0);
 	}
 	let mut src = BodyReader::Buffered {
 		buf: io_buf,
@@ -606,7 +625,7 @@ where
 		inner: reader,
 		io_timeout,
 	};
-	drive_body_stream(&mut src, content_length, chunked, on_chunk).await
+	drive_body_stream(&mut src, meta.content_length, meta.chunked, on_chunk).await
 }
 
 /// Streams an HTTP response body into `on_chunk`, handling `Content-Length`,
@@ -661,14 +680,17 @@ async fn connect_tcp<'a>(
 	Ok(socket)
 }
 
-#[allow(clippy::too_many_arguments)]
+struct ExchangeContext<'a> {
+	url: &'a ParsedUrl<'a>,
+	config: &'a HttpClientConfig,
+	extra_headers: &'a [(&'a str, &'a str)],
+	strip_auth: bool,
+}
+
 async fn exchange_over_stream<S, F, E>(
 	stream: &mut S,
-	url: &ParsedUrl<'_>,
+	ctx: &ExchangeContext<'_>,
 	io_buf: &mut [u8],
-	config: &HttpClientConfig,
-	extra_headers: &[(&str, &str)],
-	strip_auth: bool,
 	on_meta: &mut impl FnMut(HttpResponseMeta),
 	on_chunk: &mut F,
 ) -> Result<Option<String<MAX_REDIRECT_LOCATION_LEN>>, HttpClientError>
@@ -676,9 +698,16 @@ where
 	S: AsyncRead + AsyncWrite,
 	F: FnMut(&[u8]) -> Result<(), E>,
 {
-	write_get_request_with_policy(stream, url, extra_headers, config.io_timeout, strip_auth)
-		.await?;
-	let (head, body_start, filled) = read_response_headers(stream, io_buf, config.io_timeout).await?;
+	write_get_request_with_policy(
+		stream,
+		ctx.url,
+		ctx.extra_headers,
+		ctx.config.io_timeout,
+		ctx.strip_auth,
+	)
+	.await?;
+	let (head, body_start, filled) =
+		read_response_headers(stream, io_buf, ctx.config.io_timeout).await?;
 
 	if is_redirect_status(head.meta.status) {
 		let loc = head
@@ -696,44 +725,38 @@ where
 	stream_response_body_buffered(
 		stream,
 		io_buf,
-		body_start,
-		filled,
-		head.meta.content_length,
-		head.meta.chunked,
-		config.io_timeout,
+		body_start..filled,
+		head.meta,
+		ctx.config.io_timeout,
 		|chunk| on_chunk(chunk),
 	)
 	.await?;
 	Ok(None)
 }
 
-/// Performs a bounded plaintext HTTP/1.1 `GET` request and streams the response body.
+/// Performs a bounded plaintext HTTP/1.1 `GET` request and streams the response
+/// body.
 ///
-/// Requires `config.allow_insecure_http == true`; otherwise returns
+/// Requires `request.config.allow_insecure_http == true`; otherwise returns
 /// [`HttpClientError::InsecureSchemeNotAllowed`].
-#[allow(clippy::too_many_arguments)]
 pub async fn http_get_stream<F, E>(
 	stack: Stack<'_>,
-	url: &str,
-	tcp_rx: &mut [u8],
-	tcp_tx: &mut [u8],
-	io_buf: &mut [u8],
-	config: &HttpClientConfig,
-	extra_headers: &[(&str, &str)],
+	request: &HttpGetRequest<'_>,
+	buffers: &mut HttpClientBuffers<'_>,
 	mut on_meta: impl FnMut(HttpResponseMeta),
 	mut on_chunk: F,
 ) -> Result<(), HttpClientError>
 where
 	F: FnMut(&[u8]) -> Result<(), E>,
 {
-	if !config.allow_insecure_http {
+	if !request.config.allow_insecure_http {
 		return Err(HttpClientError::InsecureSchemeNotAllowed);
 	}
 
-	let initial_parsed = parse_url(url)?;
+	let initial_parsed = parse_url(request.url)?;
 	let mut current_url = String::<MAX_CLIENT_URL_LEN>::new();
 	current_url
-		.push_str(url)
+		.push_str(request.url)
 		.map_err(|_| HttpClientError::Url(UrlError::TooLong))?;
 
 	let mut redirects = 0u8;
@@ -742,18 +765,26 @@ where
 		if parsed.scheme != UrlScheme::Http {
 			return Err(HttpClientError::Url(UrlError::UnsupportedScheme));
 		}
-		let strip_auth = !is_same_origin(&initial_parsed, &parsed);
+		let ctx = ExchangeContext {
+			url: &parsed,
+			config: request.config,
+			extra_headers: request.extra_headers,
+			strip_auth: !is_same_origin(&initial_parsed, &parsed),
+		};
 
 		let redirect = {
-			let mut socket =
-				connect_tcp(stack, &parsed, tcp_rx, tcp_tx, config.connect_timeout).await?;
+			let mut socket = connect_tcp(
+				stack,
+				&parsed,
+				&mut *buffers.tcp_rx,
+				&mut *buffers.tcp_tx,
+				request.config.connect_timeout,
+			)
+			.await?;
 			let res = exchange_over_stream(
 				&mut socket,
-				&parsed,
-				io_buf,
-				config,
-				extra_headers,
-				strip_auth,
+				&ctx,
+				buffers.io_buf,
 				&mut on_meta,
 				&mut on_chunk,
 			)
@@ -765,7 +796,7 @@ where
 		let Some(location) = redirect else {
 			return Ok(());
 		};
-		if redirects >= config.max_redirects {
+		if redirects >= request.config.max_redirects {
 			return Err(HttpClientError::TooManyRedirects);
 		}
 		let next_url = resolve_redirect_url::<MAX_CLIENT_URL_LEN>(&parsed, location.as_str())?;
@@ -774,23 +805,19 @@ where
 	}
 }
 
-/// Performs a bounded HTTPS (TLS 1.3) `GET` request with redirect handling and streaming body.
+/// Performs a bounded HTTPS (TLS 1.3) `GET` request with redirect handling and
+/// streaming body.
 ///
-/// Plaintext `http://` URLs are rejected unless `config.allow_insecure_http` is `true`.
+/// Plaintext `http://` URLs are rejected unless `request.config.allow_insecure_http` is `true`.
 /// Redirects that attempt to downgrade from `https://` to `http://` are always rejected
 /// with [`HttpClientError::RedirectDowngradeNotAllowed`].
 #[cfg(feature = "net-http-client-tls")]
-#[allow(clippy::too_many_arguments)]
 pub async fn https_get_stream<P, F, E>(
 	stack: Stack<'_>,
-	url: &str,
-	tcp_rx: &mut [u8],
-	tcp_tx: &mut [u8],
+	request: &HttpGetRequest<'_>,
+	buffers: &mut HttpClientBuffers<'_>,
 	tls_bufs: &mut TlsBuffers<'_>,
-	io_buf: &mut [u8],
 	provider: &mut P,
-	config: &HttpClientConfig,
-	extra_headers: &[(&str, &str)],
 	mut on_meta: impl FnMut(HttpResponseMeta),
 	mut on_chunk: F,
 ) -> Result<(), HttpClientError>
@@ -799,10 +826,10 @@ where
 	P::CipherSuite: 'static,
 	F: FnMut(&[u8]) -> Result<(), E>,
 {
-	let initial_parsed = parse_url(url)?;
+	let initial_parsed = parse_url(request.url)?;
 	let mut current_url = String::<MAX_CLIENT_URL_LEN>::new();
 	current_url
-		.push_str(url)
+		.push_str(request.url)
 		.map_err(|_| HttpClientError::Url(UrlError::TooLong))?;
 
 	let mut redirects = 0u8;
@@ -817,29 +844,40 @@ where
 				if was_https {
 					return Err(HttpClientError::RedirectDowngradeNotAllowed);
 				}
-				if !config.allow_insecure_http {
+				if !request.config.allow_insecure_http {
 					return Err(HttpClientError::InsecureSchemeNotAllowed);
 				}
 			}
 		}
-		let strip_auth = !is_same_origin(&initial_parsed, &parsed);
+		let ctx = ExchangeContext {
+			url: &parsed,
+			config: request.config,
+			extra_headers: request.extra_headers,
+			strip_auth: !is_same_origin(&initial_parsed, &parsed),
+		};
 
 		let redirect = match parsed.scheme {
 			UrlScheme::Https => {
-				let socket =
-					connect_tcp(stack, &parsed, tcp_rx, tcp_tx, config.connect_timeout).await?;
+				let socket = connect_tcp(
+					stack,
+					&parsed,
+					&mut *buffers.tcp_rx,
+					&mut *buffers.tcp_tx,
+					request.config.connect_timeout,
+				)
+				.await?;
 				let bufs = TlsBuffers {
 					read_record: &mut *tls_bufs.read_record,
 					write_record: &mut *tls_bufs.write_record,
 				};
 				let mut tls = with_timeout(
-					config.connect_timeout,
+					request.config.connect_timeout,
 					open_tls_connection(
 						socket,
 						parsed.host,
 						bufs,
 						provider,
-						config.enable_rsa_signatures,
+						request.config.enable_rsa_signatures,
 					),
 				)
 				.await
@@ -848,11 +886,8 @@ where
 
 				let res = exchange_over_stream(
 					&mut tls,
-					&parsed,
-					io_buf,
-					config,
-					extra_headers,
-					strip_auth,
+					&ctx,
+					buffers.io_buf,
 					&mut on_meta,
 					&mut on_chunk,
 				)
@@ -861,15 +896,18 @@ where
 				res?
 			}
 			UrlScheme::Http => {
-				let mut socket =
-					connect_tcp(stack, &parsed, tcp_rx, tcp_tx, config.connect_timeout).await?;
+				let mut socket = connect_tcp(
+					stack,
+					&parsed,
+					&mut *buffers.tcp_rx,
+					&mut *buffers.tcp_tx,
+					request.config.connect_timeout,
+				)
+				.await?;
 				let res = exchange_over_stream(
 					&mut socket,
-					&parsed,
-					io_buf,
-					config,
-					extra_headers,
-					strip_auth,
+					&ctx,
+					buffers.io_buf,
 					&mut on_meta,
 					&mut on_chunk,
 				)
@@ -882,7 +920,7 @@ where
 		let Some(location) = redirect else {
 			return Ok(());
 		};
-		if redirects >= config.max_redirects {
+		if redirects >= request.config.max_redirects {
 			return Err(HttpClientError::TooManyRedirects);
 		}
 		let next_url = resolve_redirect_url::<MAX_CLIENT_URL_LEN>(&parsed, location.as_str())?;
