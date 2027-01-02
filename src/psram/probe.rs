@@ -40,8 +40,7 @@ const ARRAY_LEN: usize = 4096;
 const WATCHDOG_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[esp_hal::ram(unstable(rtc_fast, persistent))]
-// lint:allow(no-static-mut) -- rtc_fast persistent RAM requires static mut
-// (volatile raw-pointer access only)
+// lint:allow(no-static-mut) -- rtc_fast persistent RAM (volatile ptr only)
 static mut RAW_PROBE_STATE: u32 = 0;
 
 /// Outcome reported by [`run`], either about a previous boot's experiment or
