@@ -1,12 +1,12 @@
-//! Cryptographic hashing, constant-time comparison, hex decoding, and Ed25519 verification.
+//! Cryptographic hashing, constant-time comparison, hex decoding, and Ed25519
+//! verification.
 //!
-//! When `ota-verify-ed25519` is enabled, signatures are verified using strict Ed25519
-//! over the **raw 32-byte SHA-256 digest of the complete `.bin` file** (i.e.
-//! `message = sha256(firmware.bin)`).
-
-use sha2::{Digest as _, Sha256};
+//! When `ota-verify-ed25519` is enabled, signatures are verified using strict
+//! Ed25519 over the **raw 32-byte SHA-256 digest of the complete `.bin` file**
+//! (i.e. `message = sha256(firmware.bin)`).
 
 use super::error::OtaError;
+use sha2::{Digest as _, Sha256};
 
 /// Constant-time equality comparison for 32-byte digests.
 pub fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
@@ -40,12 +40,14 @@ fn parse_hex_exact<const N: usize>(hex: &str) -> Result<[u8; N], OtaError> {
 	Ok(out)
 }
 
-/// Decodes a 64-character hex string into a 32-byte SHA-256 digest (case-insensitive).
+/// Decodes a 64-character hex string into a 32-byte SHA-256 digest
+/// (case-insensitive).
 pub fn parse_hex_32(hex: &str) -> Result<[u8; 32], OtaError> {
 	parse_hex_exact::<32>(hex)
 }
 
-/// Decodes a 128-character hex string into a 64-byte Ed25519 signature (case-insensitive).
+/// Decodes a 128-character hex string into a 64-byte Ed25519 signature
+/// (case-insensitive).
 pub fn parse_hex_64(hex: &str) -> Result<[u8; 64], OtaError> {
 	parse_hex_exact::<64>(hex).map_err(|_| OtaError::SignatureInvalid)
 }
@@ -82,9 +84,11 @@ impl Sha256Hasher {
 	}
 }
 
-/// Verifies a strict Ed25519 signature over the raw 32-byte SHA-256 digest of a firmware `.bin`.
+/// Verifies a strict Ed25519 signature over the raw 32-byte SHA-256 digest of a
+/// firmware `.bin`.
 ///
-/// Uses `VerifyingKey::verify_strict` to reject non-canonical/malleable signatures.
+/// Uses `VerifyingKey::verify_strict` to reject non-canonical/malleable
+/// signatures.
 #[cfg(feature = "ota-verify-ed25519")]
 pub fn verify_ed25519_digest(
 	public_key_bytes: &[u8; 32],

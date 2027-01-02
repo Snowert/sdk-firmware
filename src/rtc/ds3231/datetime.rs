@@ -327,7 +327,10 @@ mod tests {
 
 		let mut bad = regs;
 		bad[0] = 0x0a;
-		assert_eq!(UtcDateTime::from_registers(&bad), Err(DateTimeError::InvalidBcd));
+		assert_eq!(
+			UtcDateTime::from_registers(&bad),
+			Err(DateTimeError::InvalidBcd)
+		);
 
 		let mut century_set = regs;
 		century_set[5] |= 0x80;
@@ -340,13 +343,16 @@ mod tests {
 	#[test]
 	fn decodes_12_hour_am_pm_format() {
 		// 12:00:00 AM -> 00:00:00
-		let am12 = UtcDateTime::from_registers(&[0x00, 0x00, 0x52, 0x01, 0x01, 0x01, 0x26]).unwrap();
+		let am12 =
+			UtcDateTime::from_registers(&[0x00, 0x00, 0x52, 0x01, 0x01, 0x01, 0x26]).unwrap();
 		assert_eq!(am12.hour, 0);
 		// 12:00:00 PM -> 12:00:00
-		let pm12 = UtcDateTime::from_registers(&[0x00, 0x00, 0x72, 0x01, 0x01, 0x01, 0x26]).unwrap();
+		let pm12 =
+			UtcDateTime::from_registers(&[0x00, 0x00, 0x72, 0x01, 0x01, 0x01, 0x26]).unwrap();
 		assert_eq!(pm12.hour, 12);
 		// 11:00:00 PM -> 23:00:00
-		let pm11 = UtcDateTime::from_registers(&[0x00, 0x00, 0x71, 0x01, 0x01, 0x01, 0x26]).unwrap();
+		let pm11 =
+			UtcDateTime::from_registers(&[0x00, 0x00, 0x71, 0x01, 0x01, 0x01, 0x26]).unwrap();
 		assert_eq!(pm11.hour, 23);
 	}
 

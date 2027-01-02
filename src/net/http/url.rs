@@ -41,7 +41,8 @@ pub enum UrlError {
 	EmptyHost,
 	/// The explicit port is not a valid non-zero `u16`.
 	InvalidPort,
-	/// A control character or whitespace was found (prevents header/CRLF injection).
+	/// A control character or whitespace was found (prevents header/CRLF
+	/// injection).
 	InvalidCharacter,
 	/// The resolved URL exceeded the caller's fixed-capacity buffer.
 	TooLong,
@@ -61,8 +62,7 @@ pub struct ParsedUrl<'a> {
 }
 
 fn contains_forbidden_byte(s: &str) -> bool {
-	s.bytes()
-		.any(|b| b <= 0x20 || b == 0x7f || b == b'\\')
+	s.bytes().any(|b| b <= 0x20 || b == 0x7f || b == b'\\')
 }
 
 /// Parses a bounded `http://` or `https://` URL into borrowed components.
@@ -133,10 +133,12 @@ pub fn parse_url(input: &str) -> Result<ParsedUrl<'_>, UrlError> {
 	})
 }
 
-/// Resolves an HTTP `Location` header value against `base` into a fixed-capacity buffer.
+/// Resolves an HTTP `Location` header value against `base` into a
+/// fixed-capacity buffer.
 ///
 /// Supports absolute `http://`/`https://` targets and root-relative `/path` targets.
-/// Does not enforce downgrade policy; callers must check `UrlScheme` transitions.
+/// Does not enforce downgrade policy; callers must check `UrlScheme`
+/// transitions.
 pub fn resolve_redirect_url<const N: usize>(
 	base: &ParsedUrl<'_>,
 	location: &str,
@@ -154,7 +156,8 @@ pub fn resolve_redirect_url<const N: usize>(
 		let without_fragment = trimmed.split('#').next().unwrap_or(trimmed);
 		// Validate the absolute target before returning it.
 		let _ = parse_url(without_fragment)?;
-		out.push_str(without_fragment).map_err(|_| UrlError::TooLong)?;
+		out.push_str(without_fragment)
+			.map_err(|_| UrlError::TooLong)?;
 		return Ok(out);
 	}
 
@@ -169,6 +172,7 @@ pub fn resolve_redirect_url<const N: usize>(
 	if base.port != base.scheme.default_port() {
 		write!(out, ":{}", base.port).map_err(|_| UrlError::TooLong)?;
 	}
-	out.push_str(without_fragment).map_err(|_| UrlError::TooLong)?;
+	out.push_str(without_fragment)
+		.map_err(|_| UrlError::TooLong)?;
 	Ok(out)
 }

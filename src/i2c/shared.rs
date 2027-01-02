@@ -7,11 +7,11 @@
 //! interleaving with another peripheral.
 
 use core::cell::RefCell;
-use embedded_hal::i2c::{Error as I2cError, ErrorKind, ErrorType, I2c, Operation};
 use embassy_sync::{
 	blocking_mutex::{Mutex as BlockingMutex, raw::CriticalSectionRawMutex},
 	mutex::{Mutex as AsyncMutex, MutexGuard},
 };
+use embedded_hal::i2c::{Error as I2cError, ErrorKind, ErrorType, I2c, Operation};
 
 /// Error returned by [`SharedI2c`] and [`SharedI2cDevice`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

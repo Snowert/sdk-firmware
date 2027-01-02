@@ -1,8 +1,6 @@
 use super::{OpenApiDoc, OpenApiSchema, match_path_params, openapi};
 use crate::net::http::{HEADER_OK_JSON, parse_request};
-use std::collections::BTreeSet;
-use std::string::String;
-use std::vec::Vec;
+use std::{collections::BTreeSet, string::String, vec::Vec};
 
 /// Zero-dependency RFC 8259 JSON DOM for strict OpenAPI 3.0.3 structural
 /// validation and drift regression tests.
@@ -667,12 +665,12 @@ openapi! {
 			description: "Reference manual",
 		},
 		servers: [
-			"http://device.local",
+			"http://device",
 			{
 				url: "https://{host}:{port}/api",
 				description: "Configurable endpoint",
 				variables: {
-					"host": { default: "esp32.local", description: "Hostname" },
+					"host": { default: "esp32", description: "Hostname" },
 					"port": { default: "80", enum: ["80", "8080"] },
 				},
 			},
@@ -792,7 +790,7 @@ openapi! {
 			"/control/{id}" => {
 				summary: "Control path",
 				description: "Shared path-item description",
-				servers: ["http://control.local"],
+				servers: ["http://control"],
 				params: {
 					path "id": integer(min: 1) required "Target id",
 					ref "SessionCookie",
@@ -1024,17 +1022,18 @@ mod swagger_awbp_tests {
 	use super::MINIMAL_DOC;
 	#[cfg(feature = "net-http-server")]
 	use crate::net::http::openapi::{SwaggerAssets, openapi_router};
-	use crate::net::http::openapi::{
-		is_swagger_asset_request, resolve_swagger_asset_path, swagger_redirect_location,
-	};
 	#[cfg(feature = "net-http-server")]
 	use crate::net::http::server::{ResponseSender, StreamingHandler};
-	use crate::net::http::web_assets::{
-		ENTRY_SIZE, HEADER_SIZE, MAGIC, MAX_ROUTE_LEN, VERSION, WebAssetError, WebAssetReader,
-		WebContentType, WebEncoding,
-	};
 	use crate::net::http::{
-		HEADER_OK_CSS_GZIP, HEADER_OK_HTML_GZIP, HEADER_OK_JS_GZIP, parse_request,
+		HEADER_OK_CSS_GZIP, HEADER_OK_HTML_GZIP, HEADER_OK_JS_GZIP,
+		openapi::{
+			is_swagger_asset_request, resolve_swagger_asset_path, swagger_redirect_location,
+		},
+		parse_request,
+		web_assets::{
+			ENTRY_SIZE, HEADER_SIZE, MAGIC, MAX_ROUTE_LEN, VERSION, WebAssetError, WebAssetReader,
+			WebContentType, WebEncoding,
+		},
 	};
 	#[cfg(feature = "net-http-server")]
 	use crate::net::http::{HEADER_OK_TEXT, ParsedRequest};
@@ -1265,13 +1264,18 @@ mod swagger_awbp_tests {
 #[cfg(feature = "net-http-server")]
 mod router_tests {
 	use super::{LedState, assert_valid_json, assert_valid_openapi_3_0_3};
-	use crate::net::http::openapi::openapi_router;
-	use crate::net::http::server::{Handler, Response};
-	use crate::net::http::{HEADER_OK_JSON, HEADER_OK_TEXT, ParsedRequest, parse_request};
-	use core::fmt::Write as _;
-	use core::future::Future;
-	use core::pin::pin;
-	use core::task::{Context, Poll, Waker};
+	use crate::net::http::{
+		HEADER_OK_JSON, HEADER_OK_TEXT, ParsedRequest,
+		openapi::openapi_router,
+		parse_request,
+		server::{Handler, Response},
+	};
+	use core::{
+		fmt::Write as _,
+		future::Future,
+		pin::pin,
+		task::{Context, Poll, Waker},
+	};
 
 	fn poll_ready<F: Future>(future: F) -> F::Output {
 		let waker = Waker::noop();
@@ -1387,7 +1391,8 @@ mod router_tests {
 			assert_eq!(resp.body, TestRouter::OPENAPI.spec_bytes());
 		}
 
-		// Every documented (method, path) must dispatch to a handler, never fallback.
+		// Every documented (method, path) must dispatch to a handler, never
+		// fallback.
 		let mut dispatched = 0usize;
 		if let Some(paths) = doc.get("paths").and_then(super::JsonValue::as_object) {
 			for (path, item) in paths {

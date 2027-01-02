@@ -12,10 +12,11 @@
 //! }
 //! ```
 
+use super::{
+	error::ManifestError,
+	verify::{parse_hex_32, parse_hex_64},
+};
 use heapless::String;
-
-use super::error::ManifestError;
-use super::verify::{parse_hex_32, parse_hex_64};
 
 /// Maximum version string length in a manifest.
 pub const MAX_MANIFEST_VERSION_LEN: usize = 32;
@@ -132,10 +133,7 @@ impl<'a> JsonCursor<'a> {
 			match b {
 				b'"' => return Ok(out),
 				b'\\' => {
-					let esc = *self
-						.bytes
-						.get(self.pos)
-						.ok_or(ManifestError::InvalidJson)?;
+					let esc = *self.bytes.get(self.pos).ok_or(ManifestError::InvalidJson)?;
 					self.pos += 1;
 					let ch = match esc {
 						b'"' => '"',
@@ -340,7 +338,8 @@ pub fn parse_manifest_json(bytes: &[u8]) -> Result<OtaManifest, ManifestError> {
 	})
 }
 
-/// Validates manifest compatibility against the running device before starting download.
+/// Validates manifest compatibility against the running device before starting
+/// download.
 pub fn validate_manifest_for_device(
 	manifest: &OtaManifest,
 	current_version: Option<&str>,

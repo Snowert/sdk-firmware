@@ -1,7 +1,9 @@
 //! Hardware-agnostic ESP-IDF application image header and structure validation.
 
-use super::error::OtaError;
-use super::verify::{Sha256Hasher, ct_eq_32};
+use super::{
+	error::OtaError,
+	verify::{Sha256Hasher, ct_eq_32},
+};
 
 /// Magic byte starting every ESP-IDF application image header.
 pub const ESP_IMAGE_HEADER_MAGIC: u8 = 0xE9;
@@ -21,8 +23,8 @@ const HASH_CHUNK_LEN: usize = 256;
 /// Parsed layout summary of a verified ESP-IDF application image.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EspImageLayout {
-	/// Exact byte length of the image including header, segments, checksum padding,
-	/// and optional appended SHA-256 digest.
+	/// Exact byte length of the image including header, segments, checksum
+	/// padding, and optional appended SHA-256 digest.
 	pub image_len: usize,
 	/// Whether the image header sets `hash_appended != 0`.
 	pub hash_appended: bool,
@@ -48,12 +50,13 @@ pub fn validate_image_header_prefix(first_bytes: &[u8]) -> Result<(), OtaError> 
 	Ok(())
 }
 
-/// Walks an image stored in flash via `read_at`, checks segment bounds, checksum
-/// padding alignment, exact image length, and verifies the internal appended
-/// SHA-256 digest when present.
+/// Walks an image stored in flash via `read_at`, checks segment bounds,
+/// checksum padding alignment, exact image length, and verifies the internal
+/// appended SHA-256 digest when present.
 ///
-/// Note that the internal ESP-IDF digest covers `image_len - 32` bytes (excluding
-/// itself), whereas `sha256sum firmware.bin` covers all `image_len` bytes.
+/// Note that the internal ESP-IDF digest covers `image_len - 32` bytes
+/// (excluding itself), whereas `sha256sum firmware.bin` covers all `image_len`
+/// bytes.
 pub fn verify_image_structure_and_internal_hash<R>(
 	total_written: usize,
 	mut read_at: R,

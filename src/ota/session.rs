@@ -1,18 +1,21 @@
-//! Streaming sector-buffered OTA session with read-back SHA-256 and Ed25519 verification.
-
-use core::marker::PhantomData;
-
-use super::error::OtaError;
-use super::image::{
-	ESP_IMAGE_HEADER_LEN, validate_image_header_prefix, verify_image_structure_and_internal_hash,
-};
-use super::storage::{OTA_SECTOR_SIZE, OTA_WRITE_ALIGN, OtaFlashTarget};
-use super::verify::{Sha256Hasher, ct_eq_32};
+//! Streaming sector-buffered OTA session with read-back SHA-256 and Ed25519
+//! verification.
 
 #[cfg(feature = "ota-verify-ed25519")]
 use super::verify::verify_ed25519_digest;
+use super::{
+	error::OtaError,
+	image::{
+		ESP_IMAGE_HEADER_LEN, validate_image_header_prefix,
+		verify_image_structure_and_internal_hash,
+	},
+	storage::{OTA_SECTOR_SIZE, OTA_WRITE_ALIGN, OtaFlashTarget},
+	verify::{Sha256Hasher, ct_eq_32},
+};
+use core::marker::PhantomData;
 
-/// Verification policy applied by [`OtaSession::finish_and_verify`] before slot activation.
+/// Verification policy applied by [`OtaSession::finish_and_verify`] before slot
+/// activation.
 pub struct OtaVerification<'a> {
 	/// Expected SHA-256 digest of the complete `.bin` file.
 	pub expected_sha256: [u8; 32],
@@ -24,14 +27,16 @@ pub struct OtaVerification<'a> {
 	/// Ed25519 signature over the raw 32-byte `expected_sha256` digest.
 	#[cfg(feature = "ota-verify-ed25519")]
 	pub ed25519_signature: &'a [u8; 64],
-	/// When `true`, validates ESP-IDF image segments and any appended internal hash.
+	/// When `true`, validates ESP-IDF image segments and any appended internal
+	/// hash.
 	pub verify_esp_image_structure: bool,
 	/// Lifetime anchor when `ota-verify-ed25519` is disabled.
 	#[cfg(not(feature = "ota-verify-ed25519"))]
 	pub _marker: PhantomData<&'a ()>,
 }
 
-/// Summary returned after an image is written, read back from flash, and verified.
+/// Summary returned after an image is written, read back from flash, and
+/// verified.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OtaVerifiedImage {
 	/// Exact number of firmware bytes written and verified.
@@ -42,10 +47,10 @@ pub struct OtaVerifiedImage {
 
 /// Sector-staged streaming OTA writer over any [`OtaFlashTarget`].
 ///
-/// Erases each 4 KiB flash sector immediately before programming it, keeps writes
-/// aligned to [`OTA_WRITE_ALIGN`] (32 bytes, compatible with flash encryption), and
-/// verifies both the streaming SHA-256 and a full flash read-back SHA-256 before
-/// returning [`OtaVerifiedImage`].
+/// Erases each 4 KiB flash sector immediately before programming it, keeps
+/// writes aligned to [`OTA_WRITE_ALIGN`] (32 bytes, compatible with flash
+/// encryption), and verifies both the streaming SHA-256 and a full flash
+/// read-back SHA-256 before returning [`OtaVerifiedImage`].
 pub struct OtaSession<'a, T: OtaFlashTarget> {
 	target: T,
 	sector_buf: &'a mut [u8; OTA_SECTOR_SIZE],
@@ -59,7 +64,8 @@ pub struct OtaSession<'a, T: OtaFlashTarget> {
 }
 
 impl<'a, T: OtaFlashTarget> OtaSession<'a, T> {
-	/// Creates a new OTA streaming session targeting the inactive slot `target`.
+	/// Creates a new OTA streaming session targeting the inactive slot
+	/// `target`.
 	///
 	/// Rejects `expected_size` immediately if it exceeds `target.capacity()`.
 	pub fn new(
@@ -117,13 +123,13 @@ impl<'a, T: OtaFlashTarget> OtaSession<'a, T> {
 	/// the size exceeds the slot capacity or `expected_size`.
 	pub fn write_chunk(&mut self, mut data: &[u8]) -> Result<(), OtaError> {
 		let capacity = self.target.capacity();
-		let new_total = self
-			.bytes_written
-			.checked_add(data.len())
-			.ok_or(OtaError::ImageTooLarge {
-				size: usize::MAX,
-				capacity,
-			})?;
+		let new_total =
+			self.bytes_written
+				.checked_add(data.len())
+				.ok_or(OtaError::ImageTooLarge {
+					size: usize::MAX,
+					capacity,
+				})?;
 		if new_total > capacity {
 			return Err(OtaError::ImageTooLarge {
 				size: new_total,
@@ -164,10 +170,11 @@ impl<'a, T: OtaFlashTarget> OtaSession<'a, T> {
 		Ok(())
 	}
 
-	/// Flushes any trailing partial sector (padded with `0xFF` to [`OTA_WRITE_ALIGN`]),
-	/// verifies the streaming SHA-256, re-reads every written byte from flash to compute
-	/// a second SHA-256, optionally validates the ESP-IDF image layout and internal hash,
-	/// and verifies the Ed25519 signature when `ota-verify-ed25519` is enabled.
+	/// Flushes any trailing partial sector (padded with `0xFF` to
+	/// [`OTA_WRITE_ALIGN`]), verifies the streaming SHA-256, re-reads every
+	/// written byte from flash to compute a second SHA-256, optionally
+	/// validates the ESP-IDF image layout and internal hash, and verifies the
+	/// Ed25519 signature when `ota-verify-ed25519` is enabled.
 	pub fn finish_and_verify(
 		mut self,
 		verification: &OtaVerification<'_>,
@@ -203,7 +210,8 @@ impl<'a, T: OtaFlashTarget> OtaSession<'a, T> {
 			return Err(OtaError::Sha256Mismatch);
 		}
 
-		// 2. Full flash read-back SHA-256 verification (catches flash write/bit-flip errors).
+		// 2. Full flash read-back SHA-256 verification (catches flash
+		//    write/bit-flip errors).
 		let mut readback_hasher = Sha256Hasher::new();
 		let mut offset = 0usize;
 		while offset < self.bytes_written {
@@ -217,14 +225,16 @@ impl<'a, T: OtaFlashTarget> OtaSession<'a, T> {
 			return Err(OtaError::Sha256Mismatch);
 		}
 
-		// 3. Structural ESP-IDF image verification + appended internal digest check.
+		// 3. Structural ESP-IDF image verification + appended internal digest
+		//    check.
 		if verification.verify_esp_image_structure {
 			let _ = verify_image_structure_and_internal_hash(self.bytes_written, |off, dst| {
 				self.target.read(off, dst)
 			})?;
 		}
 
-		// 4. Asymmetric Ed25519 signature check over the verified 32-byte SHA-256 digest.
+		// 4. Asymmetric Ed25519 signature check over the verified 32-byte
+		//    SHA-256 digest.
 		#[cfg(feature = "ota-verify-ed25519")]
 		verify_ed25519_digest(
 			verification.ed25519_public_key,

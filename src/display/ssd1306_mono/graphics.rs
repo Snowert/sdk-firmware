@@ -8,7 +8,6 @@ use embedded_graphics::{
 	geometry::{OriginDimensions, Size},
 	pixelcolor::{BinaryColor, Rgb888, RgbColor},
 };
-
 use esp_hal::{Blocking, i2c::master::I2c};
 
 /// Adapts this monochrome panel to the RGB888 `embedded-graphics` `DrawTarget`

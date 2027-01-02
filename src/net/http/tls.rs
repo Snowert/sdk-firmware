@@ -1,16 +1,15 @@
-//! TLS 1.3 client transport adapter over `embedded-tls` with caller-provided buffers.
+//! TLS 1.3 client transport adapter over `embedded-tls` with caller-provided
+//! buffers.
 //!
 //! No heap allocation is performed. In `no_std` builds without `alloc`,
 //! `embedded-tls`'s `rustpki` verifier supports ECDSA P-256 server certificates
 //! (pinned to a DER-encoded root or intermediate CA certificate).
 
-pub use embedded_tls::pki::CertVerifier;
+use embedded_io_async::{Read as AsyncRead, Write as AsyncWrite};
 pub use embedded_tls::{
 	Aes128GcmSha256, Certificate, CryptoProvider, NoClock, TlsClock, TlsConfig, TlsConnection,
-	TlsContext, TlsError, UnsecureProvider,
+	TlsContext, TlsError, UnsecureProvider, pki::CertVerifier,
 };
-
-use embedded_io_async::{Read as AsyncRead, Write as AsyncWrite};
 use rand_core::{CryptoRng, RngCore};
 
 /// Recommended TLS read-record buffer size (maximum TLS 1.3 record size).
@@ -21,15 +20,19 @@ pub const RECOMMENDED_TLS_WRITE_BUF_LEN: usize = 4_096;
 
 /// Caller-owned scratch buffers required to drive a single TLS 1.3 connection.
 pub struct TlsBuffers<'a> {
-	/// Record read buffer (recommended: [`RECOMMENDED_TLS_READ_BUF_LEN`] bytes).
+	/// Record read buffer (recommended: [`RECOMMENDED_TLS_READ_BUF_LEN`]
+	/// bytes).
 	pub read_record: &'a mut [u8],
-	/// Record write buffer (recommended: [`RECOMMENDED_TLS_WRITE_BUF_LEN`] bytes).
+	/// Record write buffer (recommended: [`RECOMMENDED_TLS_WRITE_BUF_LEN`]
+	/// bytes).
 	pub write_record: &'a mut [u8],
 }
 
-/// [`CryptoProvider`] that verifies server certificates against a pinned DER CA certificate.
+/// [`CryptoProvider`] that verifies server certificates against a pinned DER CA
+/// certificate.
 ///
-/// Uses `Aes128GcmSha256` and `embedded_tls::pki::CertVerifier` with zero heap allocation.
+/// Uses `Aes128GcmSha256` and `embedded_tls::pki::CertVerifier` with zero heap
+/// allocation.
 pub struct PinnedCaProvider<'a, R, C, const CERT_SIZE: usize = 2048>
 where
 	R: RngCore + CryptoRng,
@@ -82,9 +85,10 @@ where
 
 /// Opens a TLS 1.3 client session over an already-connected async stream.
 ///
-/// Sets SNI and hostname verification to `host`. When `enable_rsa_signatures` is `true`,
-/// RSA signature schemes are advertised in the ClientHello (note that verifying RSA
-/// certificates inside `no_std` `embedded-tls` requires its `rsa`/`alloc` feature).
+/// Sets SNI and hostname verification to `host`. When `enable_rsa_signatures`
+/// is `true`, RSA signature schemes are advertised in the ClientHello (note
+/// that verifying RSA certificates inside `no_std` `embedded-tls` requires its
+/// `rsa`/`alloc` feature).
 pub async fn open_tls_connection<'a, S, P>(
 	socket: S,
 	host: &str,

@@ -1,4 +1,5 @@
-//! Error types for OTA storage, verification, manifest parsing, and HTTPS updates.
+//! Error types for OTA storage, verification, manifest parsing, and HTTPS
+//! updates.
 
 #[cfg(feature = "ota-http")]
 use crate::net::http::client::HttpClientError;
@@ -30,21 +31,25 @@ pub enum OtaError {
 		/// Actual bytes written in bytes.
 		actual: usize,
 	},
-	/// Streaming or flash read-back SHA-256 digest did not match the expected value.
+	/// Streaming or flash read-back SHA-256 digest did not match the expected
+	/// value.
 	Sha256Mismatch,
 	/// Ed25519 signature verification failed.
 	SignatureInvalid,
 	/// The provided Ed25519 public key bytes are invalid.
 	PublicKeyInvalid,
-	/// A caller-supplied buffer does not meet alignment or minimum size requirements.
+	/// A caller-supplied buffer does not meet alignment or minimum size
+	/// requirements.
 	InvalidBufferSize,
-	/// The requested OTA state transition is invalid for the current slot state.
+	/// The requested OTA state transition is invalid for the current slot
+	/// state.
 	StateTransitionInvalid,
 	/// The running firmware has not been confirmed as valid.
 	NotConfirmed,
 }
 
-/// Errors returned when parsing or validating an OTA release manifest JSON document.
+/// Errors returned when parsing or validating an OTA release manifest JSON
+/// document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManifestError {
 	/// The document is not valid UTF-8 or valid flat JSON object syntax.

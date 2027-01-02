@@ -96,7 +96,8 @@ impl<I: I2c> Ds3231<I> {
 	}
 
 	/// Writes `dt` to the DS3231 in 24-hour BCD format, ensures the oscillator
-	/// is enabled (`EOSC = 0`), and clears the oscillator stop flag (`OSF = 0`).
+	/// is enabled (`EOSC = 0`), and clears the oscillator stop flag (`OSF =
+	/// 0`).
 	pub fn set_datetime(&mut self, dt: UtcDateTime) -> Result<(), RtcError<I::Error>> {
 		let regs = dt.to_registers()?;
 		let mut payload = [0u8; 8];
@@ -152,7 +153,10 @@ impl<I: I2c> Ds3231<I> {
 
 #[cfg(test)]
 mod tests {
-	use super::{CONTROL_EOSC, DEFAULT_ADDRESS, Ds3231, REG_CONTROL, REG_STATUS, REG_TEMP_MSB, RtcError, STATUS_OSF};
+	use super::{
+		CONTROL_EOSC, DEFAULT_ADDRESS, Ds3231, REG_CONTROL, REG_STATUS, REG_TEMP_MSB, RtcError,
+		STATUS_OSF,
+	};
 	use embedded_hal::i2c::{Error, ErrorKind, ErrorType, I2c, Operation};
 
 	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,7 +275,8 @@ mod tests {
 		let mut rtc = Ds3231::new(mock);
 		assert_eq!(rtc.read_temperature_quarter_c(), Ok(90));
 
-		// -0.25 °C -> -1 quarter-degree (two's complement 0xFF, fraction 0b11_000000)
+		// -0.25 °C -> -1 quarter-degree (two's complement 0xFF, fraction
+		// 0b11_000000)
 		let mut bus = rtc.release();
 		bus.regs[usize::from(REG_TEMP_MSB)] = 0xff;
 		bus.regs[usize::from(REG_TEMP_MSB) + 1] = 0xc0;

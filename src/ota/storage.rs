@@ -1,22 +1,23 @@
-//! Dual-slot OTA flash abstraction and `esp-bootloader-esp-idf` lifecycle helpers.
-
-use esp_bootloader_esp_idf::ota::OtaImageState;
-use esp_bootloader_esp_idf::ota_updater::OtaUpdater;
-use esp_bootloader_esp_idf::partitions::{
-	AppPartitionSubType, AutoFlashRegion, FlashStorage, PARTITION_TABLE_MAX_LEN,
-};
+//! Dual-slot OTA flash abstraction and `esp-bootloader-esp-idf` lifecycle
+//! helpers.
 
 use super::error::OtaError;
+use esp_bootloader_esp_idf::{
+	ota::OtaImageState,
+	ota_updater::OtaUpdater,
+	partitions::{AppPartitionSubType, AutoFlashRegion, FlashStorage, PARTITION_TABLE_MAX_LEN},
+};
 
 /// Flash erase sector size in bytes required by ESP-IDF flash partitions.
 pub const OTA_SECTOR_SIZE: usize = 4096;
 
-/// Write alignment in bytes (satisfies both plaintext 4-byte and encrypted 32-byte flash).
+/// Write alignment in bytes (satisfies both plaintext 4-byte and encrypted
+/// 32-byte flash).
 pub const OTA_WRITE_ALIGN: usize = 32;
 
-/// Example 4 MiB dual-slot OTA partition table CSV (`nvs`, `phy`, `otadata`, `ota_0`, `ota_1`, `wifi_cred`).
-pub const OTA_4M_PARTITION_TABLE_CSV: &str =
-	include_str!("../../resources/partitions/ota_4m.csv");
+/// Example 4 MiB dual-slot OTA partition table CSV (`nvs`, `phy`, `otadata`,
+/// `ota_0`, `ota_1`, `wifi_cred`).
+pub const OTA_4M_PARTITION_TABLE_CSV: &str = include_str!("../../resources/partitions/ota_4m.csv");
 
 /// Logical application slot identifier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +48,8 @@ impl From<AppPartitionSubType> for OtaSlot {
 pub enum OtaState {
 	/// Newly activated update awaiting its first boot.
 	New,
-	/// First boot in progress; bootloader rolls back unless confirmed as [`OtaState::Valid`].
+	/// First boot in progress; bootloader rolls back unless confirmed as
+	/// [`OtaState::Valid`].
 	PendingVerify,
 	/// Confirmed working by the running firmware.
 	Valid,
@@ -102,7 +104,8 @@ pub trait OtaFlashTarget {
 	/// Total capacity of the inactive OTA slot in bytes.
 	fn capacity(&self) -> usize;
 
-	/// Erases one 4 KiB sector beginning at `offset` (relative to the slot start).
+	/// Erases one 4 KiB sector beginning at `offset` (relative to the slot
+	/// start).
 	fn erase_sector(&mut self, offset: u32) -> Result<(), OtaError>;
 
 	/// Writes `data` at `offset` (must be aligned to [`OTA_WRITE_ALIGN`]).
@@ -143,7 +146,8 @@ impl OtaFlashTarget for EspOtaFlashRegion<'_, '_> {
 	}
 }
 
-/// Opens an `OtaUpdater` over `flash` using a caller-owned partition-table buffer.
+/// Opens an `OtaUpdater` over `flash` using a caller-owned partition-table
+/// buffer.
 pub fn open_ota_updater<'a, 'd>(
 	flash: &'a mut FlashStorage<'d>,
 	table_buffer: &'a mut [u8; PARTITION_TABLE_MAX_LEN],
@@ -151,7 +155,8 @@ pub fn open_ota_updater<'a, 'd>(
 	OtaUpdater::new(flash, table_buffer).map_err(|_| OtaError::NoOtaPartition)
 }
 
-/// Reads the currently selected boot slot and its bootloader verification state.
+/// Reads the currently selected boot slot and its bootloader verification
+/// state.
 pub fn running_slot_info(
 	flash: &mut FlashStorage<'_>,
 	table_buffer: &mut [u8; PARTITION_TABLE_MAX_LEN],
@@ -169,7 +174,8 @@ pub fn running_slot_info(
 	})
 }
 
-/// Marks the running firmware image as [`OtaState::Valid`] to cancel automatic rollback.
+/// Marks the running firmware image as [`OtaState::Valid`] to cancel automatic
+/// rollback.
 ///
 /// Safe to call on every boot: if the state is already `Valid` or `Undefined`,
 /// no flash write is performed.
@@ -203,9 +209,11 @@ pub fn mark_running_invalid_and_rollback(
 		.map_err(|_| OtaError::FlashError)
 }
 
-/// Activates the next inactive OTA slot and marks it [`OtaState::New`] for the next boot.
+/// Activates the next inactive OTA slot and marks it [`OtaState::New`] for the
+/// next boot.
 ///
-/// Only call this after [`super::session::OtaSession::finish_and_verify`] succeeded.
+/// Only call this after [`super::session::OtaSession::finish_and_verify`]
+/// succeeded.
 pub fn activate_verified_slot(updater: &mut OtaUpdater<'_, '_>) -> Result<OtaSlot, OtaError> {
 	updater
 		.activate_next_partition()

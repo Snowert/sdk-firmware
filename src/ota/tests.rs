@@ -1,12 +1,13 @@
+use super::{
+	error::{ManifestError, OtaError},
+	image::{ESP_IMAGE_HEADER_LEN, ESP_IMAGE_HEADER_MAGIC},
+	manifest::{parse_manifest_json, validate_manifest_for_device},
+	session::{OtaSession, OtaVerification},
+	storage::{OTA_SECTOR_SIZE, OTA_WRITE_ALIGN, OtaFlashTarget},
+	verify::Sha256Hasher,
+};
 use core::cell::RefCell;
 use std::rc::Rc;
-
-use super::error::{ManifestError, OtaError};
-use super::image::{ESP_IMAGE_HEADER_LEN, ESP_IMAGE_HEADER_MAGIC};
-use super::manifest::{parse_manifest_json, validate_manifest_for_device};
-use super::session::{OtaSession, OtaVerification};
-use super::storage::{OTA_SECTOR_SIZE, OTA_WRITE_ALIGN, OtaFlashTarget};
-use super::verify::Sha256Hasher;
 
 struct MockFlashInner {
 	data: std::vec::Vec<u8>,
@@ -115,7 +116,11 @@ impl OtaFlashTarget for FlippingMockFlash {
 	}
 }
 
-fn build_synthetic_esp_image(seg1_len: usize, seg2_len: usize, append_hash: bool) -> std::vec::Vec<u8> {
+fn build_synthetic_esp_image(
+	seg1_len: usize,
+	seg2_len: usize,
+	append_hash: bool,
+) -> std::vec::Vec<u8> {
 	let mut img = std::vec::Vec::new();
 	let mut hdr = [0u8; ESP_IMAGE_HEADER_LEN];
 	hdr[0] = ESP_IMAGE_HEADER_MAGIC;
@@ -232,7 +237,8 @@ fn session_streams_irregular_chunks_and_verifies_sha256_and_signature() {
 #[test]
 fn session_rejects_bad_magic_and_overflow_and_truncation() {
 	let mut sector_buf = [0u8; OTA_SECTOR_SIZE];
-	let mut bad = OtaSession::new(MockFlash::new(OTA_SECTOR_SIZE * 2), &mut sector_buf, None).unwrap();
+	let mut bad =
+		OtaSession::new(MockFlash::new(OTA_SECTOR_SIZE * 2), &mut sector_buf, None).unwrap();
 	assert_eq!(
 		bad.write_chunk(b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x00\x00\x01\x00\x00\x00"),
 		Err(OtaError::InvalidImageHeader)
@@ -295,7 +301,10 @@ fn session_detects_flash_bitflip_and_corrupted_internal_hash() {
 		#[cfg(feature = "ota-verify-ed25519")]
 		&sig,
 	);
-	assert_eq!(session.finish_and_verify(&ver), Err(OtaError::Sha256Mismatch));
+	assert_eq!(
+		session.finish_and_verify(&ver),
+		Err(OtaError::Sha256Mismatch)
+	);
 
 	// Corrupt internal ESP-IDF appended hash, but pass matching outer SHA-256.
 	let mut corrupted = img;
@@ -335,12 +344,14 @@ fn session_rejects_bad_signature_and_wrong_public_key() {
 	bad_sig[0] ^= 0x01;
 
 	let mut sector_buf = [0u8; OTA_SECTOR_SIZE];
-	let mut s1 = OtaSession::new(MockFlash::new(OTA_SECTOR_SIZE * 2), &mut sector_buf, None).unwrap();
+	let mut s1 =
+		OtaSession::new(MockFlash::new(OTA_SECTOR_SIZE * 2), &mut sector_buf, None).unwrap();
 	s1.write_chunk(&img).unwrap();
 	let v1 = make_verification(digest, Some(img.len()), &pk, &bad_sig);
 	assert_eq!(s1.finish_and_verify(&v1), Err(OtaError::SignatureInvalid));
 
-	let mut s2 = OtaSession::new(MockFlash::new(OTA_SECTOR_SIZE * 2), &mut sector_buf, None).unwrap();
+	let mut s2 =
+		OtaSession::new(MockFlash::new(OTA_SECTOR_SIZE * 2), &mut sector_buf, None).unwrap();
 	s2.write_chunk(&img).unwrap();
 	let v2 = make_verification(digest, Some(img.len()), &pk, &good_sig);
 	assert_eq!(s2.finish_and_verify(&v2), Err(OtaError::SignatureInvalid));

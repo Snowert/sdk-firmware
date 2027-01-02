@@ -409,10 +409,10 @@ fn accepts_full_openapi_3_0_3_features_and_security_override() {
 			license: { name: "Apache-2.0", url: "https://www.apache.org/licenses/LICENSE-2.0" },
 			external_docs: { url: "https://example.com/docs", description: "Guide" },
 			servers: [
-				"http://device.local",
+				"http://device",
 				{
 					url: "https://{host}/api",
-					variables: { "host": { default: "dev.local", enum: ["dev.local", "prod.local"] } },
+					variables: { "host": { default: "dev", enum: ["dev", "prod"] } },
 				},
 			],
 			security_schemes: {

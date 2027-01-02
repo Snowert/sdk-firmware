@@ -140,7 +140,9 @@ pub fn open_data_partition<'a, 'd>(
 	}
 
 	Ok(DataPartition {
-		region: entry.as_flash_region(flash).map_err(PartitionError::Table)?,
+		region: entry
+			.as_flash_region(flash)
+			.map_err(PartitionError::Table)?,
 	})
 }
 
@@ -165,7 +167,9 @@ pub fn open_readonly_data_partition<'a, 'd>(
 
 	let read_only = entry.is_read_only();
 	Ok(ReadOnlyDataPartition {
-		region: entry.as_flash_region(flash).map_err(PartitionError::Table)?,
+		region: entry
+			.as_flash_region(flash)
+			.map_err(PartitionError::Table)?,
 		read_only,
 	})
 }
